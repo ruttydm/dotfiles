@@ -181,6 +181,20 @@ ensure_glm_usage_collector() {
   fi
 }
 
+# Omarchy copies HEY and Basecamp back into the launcher on update.
+remove_hey_basecamp() {
+  local script="$root/omarchy/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
+  local link="$HOME/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
+  [[ -f $script ]] || return 0
+  chmod +x "$script"
+  if [[ ! -e $link ]]; then
+    mkdir -p "$(dirname "$link")"
+    ln -s "../../../../Projects/dotfiles/omarchy/.config/omarchy/hooks/post-update.d/remove-hey-basecamp" "$link"
+  fi
+  echo "Removing HEY and Basecamp"
+  "$script"
+}
+
 ensure_bash_aliases() {
   local line='[[ -r "$HOME/.bash_aliases" ]] && source "$HOME/.bash_aliases"'
   if ! grep -Fqx "$line" "$HOME/.bashrc" 2>/dev/null; then
@@ -276,6 +290,7 @@ case "$os" in
     echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone"
     install_linux_packages
     stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone || stow_status=$?
+    remove_hey_basecamp
     enable_rclone_mounts
     install_omarchy_control
     install_icloud_apps

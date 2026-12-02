@@ -1,0 +1,41 @@
+#!/bin/bash
+# HEY and Basecamp are not used. omarchy-refresh-applications copies their
+# launchers back from the Omarchy package, so this runs on install and after
+# every omarchy update.
+set -euo pipefail
+
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+rm -f "$apps/HEY.desktop" "$apps/Basecamp.desktop"
+if [[ -d $apps ]] && command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$apps" >/dev/null 2>&1 || true
+fi
+
+bindings="$HOME/.config/hypr/bindings.lua"
+marker="-- HEY and Basecamp are not used"
+[[ -f $bindings ]] || exit 0
+grep -F -q -e "$marker" "$bindings" && exit 0
+
+block=$(
+  cat <<'EOF'
+
+-- HEY and Basecamp are not used. The launchers are removed by
+-- omarchy/hooks/post-update.d/remove-hey-basecamp.
+hl.unbind("SUPER + SHIFT + E")
+hl.unbind("SUPER + SHIFT + ALT + E")
+hl.unbind("SUPER + SHIFT + C")
+EOF
+)
+
+if grep -F -q -e '-- omarchy-which-key:begin' "$bindings"; then
+  tmp="$(mktemp)"
+  awk -v block="$block" '
+    index($0, "-- omarchy-which-key:begin") && !done {
+      print block
+      done = 1
+    }
+    { print }
+  ' "$bindings" >"$tmp"
+  mv "$tmp" "$bindings"
+else
+  printf '%s\n' "$block" >>"$bindings"
+fi
