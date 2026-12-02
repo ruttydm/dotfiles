@@ -1,0 +1,3 @@
+#!/bin/bash
+# Desktop start. The timer covers the rest of the day, including after sleep.
+exec "$HOME/.local/bin/omarchy-appearance-auto"

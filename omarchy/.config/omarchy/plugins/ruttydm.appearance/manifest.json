@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "ruttydm.appearance",
+  "name": "Appearance",
+  "version": "1.0.0",
+  "author": "ruttydm",
+  "description": "Switch light and dark. Automatic mode follows sunrise where you are, not the system clock.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Appearance",
+    "description": "Light and dark, following the sun where you are",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

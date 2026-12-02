@@ -26,6 +26,25 @@ if [[ -n "$iface" || -n "$action" ]]; then
   fi
 fi
 
+# Weather follows the same physical-link signal, including when the timezone
+# itself does not change (a trip that stays inside one zone).
+if [[ "$(id -u)" -eq 0 ]]; then
+  weather_user="${OMARCHY_TZ_USER:-}"
+  if [[ -z "$weather_user" || "$weather_user" == root ]]; then
+    weather_user="$(loginctl list-sessions --no-legend 2>/dev/null | awk 'NF >= 3 { print $3; exit }')"
+  fi
+  weather_uid="$(id -u "$weather_user" 2>/dev/null || true)"
+  weather_runtime="/run/user/${weather_uid}"
+  if [[ -n "$weather_user" && "$weather_user" != root && -n "$weather_uid" && -d "$weather_runtime" ]]; then
+    runuser -u "$weather_user" -- env \
+      XDG_RUNTIME_DIR="$weather_runtime" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=${weather_runtime}/bus" \
+      omarchy-weather-here || true
+  fi
+elif command -v omarchy-weather-here >/dev/null 2>&1; then
+  omarchy-weather-here || true
+fi
+
 command -v tzupdate >/dev/null 2>&1 || exit 0
 command -v timedatectl >/dev/null 2>&1 || exit 0
 
@@ -34,24 +53,46 @@ touch "$lock" 2>/dev/null || lock=/tmp/omarchy-timezone-auto.lock
 exec 9>"$lock"
 flock -w 30 9 || exit 0
 
+# One reconnect often returns two different zones a couple of seconds apart
+# (Jakarta, then Makassar). Accept a zone only when two samples agree, and
+# ignore a reversal inside three minutes so the bar does not jump an hour.
 zone=""
+previous=""
 attempt=0
-while [[ "$attempt" -lt 3 ]]; do
-  zone="$(tzupdate -p 2>/dev/null || true)"
-  zone="${zone//$'\n'/}"
-  if [[ "$zone" =~ ^[A-Za-z0-9+_-]+(/[A-Za-z0-9+_-]+)*$ && -e "/usr/share/zoneinfo/$zone" ]]; then
-    break
+while [[ "$attempt" -lt 4 ]]; do
+  sample="$(tzupdate -p 2>/dev/null || true)"
+  sample="${sample//$'\n'/}"
+  if [[ "$sample" =~ ^[A-Za-z0-9+_-]+(/[A-Za-z0-9+_-]+)*$ && -e "/usr/share/zoneinfo/$sample" ]]; then
+    if [[ "$sample" == "$previous" ]]; then
+      zone="$sample"
+      break
+    fi
+    previous="$sample"
   fi
-  zone=""
   attempt=$((attempt + 1))
   sleep 1
 done
 [[ -n "$zone" ]] || exit 0
 
 current="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
-[[ "$zone" == "$current" ]] && exit 0
+stamp=/run/omarchy-timezone-auto.stamp
+if [[ "$zone" == "$current" ]]; then
+  printf '%s %s\n' "$(date +%s)" "$zone" >"$stamp" || true
+  exit 0
+fi
+
+if [[ -f "$stamp" ]]; then
+  last_epoch="$(awk 'NR == 1 { print $1; exit }' "$stamp")"
+  last_zone="$(awk 'NR == 1 { print $2; exit }' "$stamp")"
+  now="$(date +%s)"
+  if [[ "$last_zone" == "$current" && "$last_epoch" =~ ^[0-9]+$ && "$now" -lt $((last_epoch + 180)) ]]; then
+    logger -t omarchy-timezone "ignoring ${current} -> ${zone}; ${last_zone} was set $((now - last_epoch))s ago" || true
+    exit 0
+  fi
+fi
 
 timedatectl set-timezone "$zone"
+printf '%s %s\n' "$(date +%s)" "$zone" >"$stamp" || true
 logger -t omarchy-timezone "timezone ${current:-unknown} -> ${zone}" || true
 
 user="${OMARCHY_TZ_USER:-}"

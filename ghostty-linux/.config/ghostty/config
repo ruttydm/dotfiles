@@ -43,8 +43,10 @@ keybind = super+control+shift+alt+arrow_up=resize_split:up,100
 keybind = super+control+shift+alt+arrow_left=resize_split:left,100
 keybind = super+control+shift+alt+arrow_right=resize_split:right,100
 
-# Native scroll. Omarchy default is 0.95.
-mouse-scroll-multiplier = 0.95
+# MagSpeed is hi-res. Discrete 3 made Herdr (mouse_capture) jump several
+# lines per detent. Precision 1 is Ghostty's default; discrete 1 is one
+# line per tick in mouse-mode TUIs.
+mouse-scroll-multiplier = precision:1,discrete:1
 
 # Fix general slowness on hyprland (https://github.com/ghostty-org/ghostty/discussions/3224)
 async-backend = epoll

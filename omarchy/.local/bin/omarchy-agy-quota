@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Fill Agy's plan meters from Gemini's per-model quota.
+
+The stock summary often lists only the unused Claude/GPT group. The panel
+then shows that group as the session and weekly meters at 0%. retrieveUserQuota
+still has the shared Gemini window. This rewrites only the limits on the
+current agy.json, and writes nothing when they already match.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import datetime, timezone
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+USAGE = Path.home() / ".local" / "state" / "omarchy" / "agents" / "usage" / "agy.json"
+COLLECTOR = Path("/usr/bin/omarchy-agent-usage-agy")
+
+
+def load_collector():
+    return SourceFileLoader("omarchy_agent_usage_agy", str(COLLECTOR)).load_module()
+
+
+def gemini_limits(mod) -> list[dict] | None:
+    now = time.time()
+    fresh = [entry for entry in mod.logins() if mod.token_fresh(entry, now) and entry.get("source") == "agy"]
+    if not fresh:
+        return None
+    entry = fresh[0]
+    assist = mod.post("loadCodeAssist", entry["accessToken"])
+    quota = mod.post("retrieveUserQuota", entry["accessToken"], mod.project_body(assist))
+    if not isinstance(quota, dict) or not isinstance(quota.get("buckets"), list):
+        return None
+    clusters: dict[str, list[float]] = {}
+    for bucket in quota["buckets"]:
+        if not isinstance(bucket, dict):
+            continue
+        if not str(bucket.get("modelId") or "").startswith("gemini-"):
+            continue
+        spent = mod.used(bucket)
+        if spent is None:
+            continue
+        clusters.setdefault(mod.reset_of(bucket), []).append(spent)
+    best: dict[str, dict] = {}
+    clock = datetime.now(timezone.utc)
+    for reset, spents in clusters.items():
+        parsed = mod.parse_time(reset) if reset else None
+        weekly = parsed is not None and (parsed - clock).total_seconds() > 8 * 3600
+        title = "Weekly" if weekly else "Session"
+        percent = max(spents)
+        current = best.get(title)
+        if current is None or percent > current["percent"]:
+            best[title] = {
+                "label": "Weekly (7-day)" if weekly else "Session (5-hour)",
+                "title": title,
+                "percent": percent,
+                "resetsAt": reset,
+            }
+    return [best[title] for title in ("Session", "Weekly") if title in best]
+
+
+def matches(current: list, new: list) -> bool:
+    if len(current) != len(new):
+        return False
+    for old, fresh in zip(current, new):
+        if not isinstance(old, dict):
+            return False
+        if old.get("title") != fresh["title"] or (old.get("resetsAt") or "") != fresh["resetsAt"]:
+            return False
+        if abs(float(old.get("percent") or 0) - fresh["percent"]) > 0.005:
+            return False
+    return True
+
+
+def write_limits(limits: list[dict]) -> None:
+    for _ in range(3):
+        original = USAGE.read_text()
+        record = json.loads(original)
+        if not isinstance(record, dict):
+            return
+        current = record.get("limits") if isinstance(record.get("limits"), list) else []
+        if matches(current, limits):
+            return
+        record["limits"] = limits
+        record["limitsStale"] = False
+        record["limitsFetchedAt"] = int(time.time() * 1000)
+        updated = json.dumps(record, indent=2) + "\n"
+        temporary = USAGE.with_name(".agy.quota.tmp")
+        temporary.unlink(missing_ok=True)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(updated)
+        if USAGE.read_text() != original:
+            temporary.unlink(missing_ok=True)
+            continue
+        os.replace(temporary, USAGE)
+        return
+
+
+def main() -> int:
+    if not USAGE.is_file() or not COLLECTOR.is_file():
+        return 0
+    try:
+        limits = gemini_limits(load_collector())
+    except Exception:
+        return 0
+    if not limits:
+        return 0
+    write_limits(limits)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

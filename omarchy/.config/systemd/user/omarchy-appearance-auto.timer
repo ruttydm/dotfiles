@@ -1,0 +1,11 @@
+[Unit]
+Description=Check sunrise at the weather location for the Omarchy theme
+
+[Timer]
+OnActiveSec=20s
+OnUnitActiveSec=2min
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=graphical-session.target

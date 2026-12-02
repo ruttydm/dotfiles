@@ -1,0 +1,516 @@
+#!/usr/bin/env python3
+"""Match light and dark to the sun where this machine is.
+
+The place is the same one Nimbus uses (~/.local/state/omarchy/settings/weather.json).
+Sunrise and sunset are civil times in that place's timezone. The system
+timezone is not consulted, so a clock left on another zone cannot move
+the switch.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "omarchy"
+CONFIG_PATH = HOME / ".config/omarchy/appearance-auto.json"
+LOCATION_PATH = STATE / "settings/weather.json"
+SUN_PATH = STATE / "appearance-sun.json"
+APPLY_PATH = STATE / "appearance-auto.json"
+THEME_NAME_PATH = STATE / "current/theme.name"
+LOCK_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "omarchy-appearance-auto.lock"
+
+DEFAULT_LIGHT = "flexoki-light"
+DEFAULT_DARK = "gruvbox"
+SUN_MAX_AGE = timedelta(hours=12)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="print the decision and do not change anything")
+    parser.add_argument("--status", action="store_true", help="print the decision and do not change anything")
+    parser.add_argument("--json", action="store_true", help="print one JSON object instead of a sentence")
+    parser.add_argument("--toggle", action="store_true", help="switch to the other theme and keep it until the next sunrise or sunset")
+    parser.add_argument("--auto", action="store_true", help="drop a manual choice and follow the sun again")
+    args = parser.parse_args()
+    if args.toggle and args.auto:
+        print("omarchy-appearance-auto: --toggle and --auto cannot be combined", file=sys.stderr)
+        return 2
+    querying = (args.status or args.json) and not args.toggle and not args.auto
+    dry = args.dry_run or querying
+
+    lock_fd = None
+    if not dry:
+        LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = LOCK_PATH.open("a")
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+
+    try:
+        return run(dry, args.toggle, args.auto, querying and args.json)
+    finally:
+        if lock_fd is not None:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            lock_fd.close()
+
+
+def run(dry: bool, toggle: bool, follow: bool, as_json: bool) -> int:
+    ctx = context()
+    if ctx.get("error"):
+        if as_json:
+            print(json.dumps(status_payload(ctx, "", "", False)))
+            return 0
+        print(f"omarchy-appearance-auto: {ctx['error']}", file=sys.stderr)
+        return 0
+
+    decision = ctx["decision"]
+    light, dark = ctx["light"], ctx["dark"]
+    desired = light if decision["mode"] == "day" else dark
+    current = ctx["current"]
+    applied = ctx["applied"]
+    now = ctx["now"]
+    polarity = theme_polarity(current) or decision["polarity"]
+
+    if as_json or (dry and not toggle and not follow):
+        held = hold_active(applied, current, now)
+        if as_json:
+            print(json.dumps(status_payload(ctx, polarity, current, held)))
+        else:
+            action = "holding a manual theme until the next sunrise or sunset" if held else "already set"
+            report(decision, current, desired, action, True)
+        return 0
+
+    if toggle:
+        target_polarity = "dark" if polarity == "light" else "light"
+        target = light if target_polarity == "light" else dark
+        if target_polarity == decision["polarity"]:
+            return commit(decision, current, target, target_polarity, {
+                "last_applied": target,
+                "hold_theme": "",
+                "hold_until": "",
+            }, dry, "switching" if current != target else "already set")
+        return commit(decision, current, target, target_polarity, {
+            "last_applied": desired,
+            "hold_theme": target,
+            "hold_until": utc_stamp(decision["next"]),
+        }, dry, "switching" if current != target else "holding a manual theme until the next sunrise or sunset")
+
+    hold_theme = applied.get("hold_theme") or ""
+    hold_until = parse_utc(applied.get("hold_until") or "")
+    if not follow and hold_theme and hold_until and now < hold_until and current == hold_theme:
+        report(decision, current, desired, "holding a manual theme until the next sunrise or sunset", dry)
+        if not dry:
+            sync_color_scheme(theme_polarity(current) or decision["polarity"])
+        return 0
+
+    if not follow and current and current != desired and applied.get("last_applied") and current != applied.get("last_applied"):
+        manual = theme_polarity(current)
+        if manual and manual != decision["polarity"]:
+            state = {
+                "last_applied": applied.get("last_applied") or "",
+                "hold_theme": current,
+                "hold_until": utc_stamp(decision["next"]),
+            }
+            return commit(decision, current, current, manual, state, dry, "manual theme kept until the next change of light", theme_change=False)
+        if manual == decision["polarity"]:
+            return commit(decision, current, current, manual, {
+                "last_applied": current,
+                "hold_theme": "",
+                "hold_until": "",
+            }, dry, "already the right kind of theme", theme_change=False)
+
+    action = "already set" if current == desired else "switching"
+    return commit(decision, current, desired, decision["polarity"], {
+        "last_applied": desired,
+        "hold_theme": "",
+        "hold_until": "",
+    }, dry, action)
+
+
+def hold_active(applied: dict, current: str, now: datetime) -> bool:
+    hold_theme = applied.get("hold_theme") or ""
+    hold_until = parse_utc(applied.get("hold_until") or "")
+    return bool(hold_theme and hold_until and now < hold_until and current == hold_theme)
+
+
+def context() -> dict:
+    location = load_location()
+    if location is None:
+        return {"error": "no weather location yet", "current": current_theme()}
+    sun = load_sun(location)
+    if sun is None:
+        return {"error": "sunrise unavailable for this place", "current": current_theme()}
+    now = datetime.now(timezone.utc)
+    decision = classify(now, sun)
+    if decision is None:
+        return {"error": "no sunrise for this local date", "current": current_theme()}
+    light, dark = configured_themes()
+    return {
+        "error": "",
+        "location": location,
+        "decision": decision,
+        "light": light,
+        "dark": dark,
+        "current": current_theme(),
+        "applied": load_applied(),
+        "now": now,
+    }
+
+
+def status_payload(ctx: dict, polarity: str, theme: str, held: bool) -> dict:
+    decision = ctx.get("decision") or {}
+    local = decision.get("local")
+    sunrise = decision.get("sunrise")
+    sunset = decision.get("sunset")
+    nxt = decision.get("next")
+    zone = local.tzinfo if local else timezone.utc
+    where = decision.get("where") or ""
+    if not polarity:
+        polarity = theme_polarity(ctx.get("current") or "") or ""
+    name = "Light" if polarity == "light" else "Dark" if polarity == "dark" else "Theme"
+    if ctx.get("error"):
+        tip = ctx["error"]
+    elif held and nxt is not None:
+        tip = f"{name} until {nxt.astimezone(zone).strftime('%H:%M')} in {where}. Click to switch. Right-click follows the sun."
+    elif where:
+        tip = f"{name}, following the sun in {where}. Click to switch. Right-click follows the sun."
+    else:
+        tip = f"{name}. Click to switch."
+    return {
+        "ok": not bool(ctx.get("error")),
+        "error": ctx.get("error") or "",
+        "polarity": polarity,
+        "held": held,
+        "mode": decision.get("mode") or "",
+        "where": where,
+        "zone": decision.get("zone") or "",
+        "local": local.strftime("%H:%M") if local else "",
+        "sunrise": sunrise.strftime("%H:%M") if sunrise else "",
+        "sunset": sunset.strftime("%H:%M") if sunset else "",
+        "theme": theme or ctx.get("current") or "",
+        "light_theme": ctx.get("light") or "",
+        "dark_theme": ctx.get("dark") or "",
+        "tooltip": tip,
+    }
+
+
+def commit(decision: dict, current: str, theme: str, polarity: str, state: dict, dry: bool, action: str, theme_change: bool = True) -> int:
+    report(decision, current, theme, action, dry)
+    if dry:
+        return 0
+    if theme_change and current != theme:
+        if not theme_exists(theme):
+            print(f"omarchy-appearance-auto: theme {theme} is not installed", file=sys.stderr)
+            return 1
+        subprocess.run(["omarchy", "theme", "set", theme], check=True)
+    save_applied(state)
+    sync_color_scheme(polarity)
+    return 0
+
+
+def utc_stamp(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def report(decision: dict, current: str, desired: str, action: str, dry: bool) -> None:
+    if action == "already set" and not dry:
+        return
+    where = decision["where"]
+    local = decision["local"].strftime("%H:%M")
+    sunrise = decision["sunrise"].strftime("%H:%M")
+    sunset = decision["sunset"].strftime("%H:%M")
+    if dry and action == "switching":
+        action = "would switch"
+    print(
+        f"{action}: {decision['mode']} at {where} {local} "
+        f"(sun {sunrise}–{sunset} {decision['zone']}, system zone ignored) "
+        f"theme {current or 'unknown'} -> {desired}"
+    )
+
+
+def load_location() -> dict | None:
+    if not LOCATION_PATH.is_file():
+        return None
+    try:
+        data = json.loads(LOCATION_PATH.read_text())
+    except json.JSONDecodeError:
+        return None
+    try:
+        lat = float(data["latitude"])
+        lon = float(data["longitude"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    name = data.get("name") if isinstance(data.get("name"), str) else ""
+    return {"name": name, "latitude": lat, "longitude": lon}
+
+
+def configured_themes() -> tuple[str, str]:
+    light, dark = DEFAULT_LIGHT, DEFAULT_DARK
+    if CONFIG_PATH.is_file():
+        try:
+            data = json.loads(CONFIG_PATH.read_text())
+        except json.JSONDecodeError:
+            data = {}
+        if isinstance(data.get("light_theme"), str) and data["light_theme"].strip():
+            light = data["light_theme"].strip()
+        if isinstance(data.get("dark_theme"), str) and data["dark_theme"].strip():
+            dark = data["dark_theme"].strip()
+    return light, dark
+
+
+def load_sun(location: dict) -> dict | None:
+    cached = read_json(SUN_PATH)
+    if cache_covers(cached, location):
+        return cached
+    fresh = fetch_sun(location)
+    if fresh is not None:
+        SUN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SUN_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(fresh) + "\n")
+        tmp.replace(SUN_PATH)
+        return fresh
+    if cache_covers(cached, location, ignore_age=True):
+        return cached
+    return None
+
+
+def cache_covers(cached: dict | None, location: dict, ignore_age: bool = False) -> bool:
+    if not isinstance(cached, dict):
+        return False
+    try:
+        if abs(float(cached["latitude"]) - location["latitude"]) > 0.2:
+            return False
+        if abs(float(cached["longitude"]) - location["longitude"]) > 0.2:
+            return False
+        fetched = datetime.fromtimestamp(float(cached["fetched_at"]), timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not ignore_age and datetime.now(timezone.utc) - fetched > SUN_MAX_AGE:
+        return False
+    return isinstance(cached.get("days"), list) and bool(cached["days"])
+
+
+def fetch_sun(location: dict) -> dict | None:
+    query = (
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={location['latitude']}&longitude={location['longitude']}"
+        "&daily=sunrise,sunset&timezone=auto&forecast_days=2"
+    )
+    request = urllib.request.Request(query, headers={"User-Agent": "omarchy-appearance-auto"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.load(response)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        return None
+    daily = payload.get("daily") or {}
+    dates = daily.get("time") or []
+    sunrises = daily.get("sunrise") or []
+    sunsets = daily.get("sunset") or []
+    days = []
+    for date, sunrise, sunset in zip(dates, sunrises, sunsets):
+        if isinstance(date, str) and isinstance(sunrise, str) and isinstance(sunset, str):
+            days.append({"date": date, "sunrise": sunrise, "sunset": sunset})
+    if not days:
+        return None
+    try:
+        offset = int(payload["utc_offset_seconds"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    zone = payload.get("timezone") if isinstance(payload.get("timezone"), str) else ""
+    return {
+        "latitude": location["latitude"],
+        "longitude": location["longitude"],
+        "name": location["name"],
+        "timezone": zone,
+        "utc_offset_seconds": offset,
+        "fetched_at": datetime.now(timezone.utc).timestamp(),
+        "days": days,
+    }
+
+
+def classify(now: datetime, sun: dict) -> dict | None:
+    try:
+        offset = int(sun["utc_offset_seconds"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    tz = timezone(timedelta(seconds=offset))
+    local = now.astimezone(tz)
+    today = local.date().isoformat()
+    row = next((day for day in sun["days"] if day.get("date") == today), None)
+    if row is None:
+        return None
+    sunrise = parse_civil(row.get("sunrise"), tz)
+    sunset = parse_civil(row.get("sunset"), tz)
+    if sunrise is None or sunset is None or sunset <= sunrise:
+        return None
+    if local < sunrise:
+        mode = "night"
+        nxt = sunrise
+    elif local >= sunset:
+        mode = "night"
+        tomorrow = (local.date() + timedelta(days=1)).isoformat()
+        next_row = next((day for day in sun["days"] if day.get("date") == tomorrow), None)
+        nxt = parse_civil(next_row.get("sunrise"), tz) if next_row else None
+        if nxt is None:
+            nxt = sunset + timedelta(hours=12)
+    else:
+        mode = "day"
+        nxt = sunset
+    where = sun.get("name") or sun.get("timezone") or "here"
+    return {
+        "mode": mode,
+        "polarity": "light" if mode == "day" else "dark",
+        "local": local,
+        "sunrise": sunrise,
+        "sunset": sunset,
+        "next": nxt,
+        "zone": sun.get("timezone") or "coordinates",
+        "where": where,
+    }
+
+
+def parse_civil(value: str | None, tz: timezone) -> datetime | None:
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=tz)
+    return parsed.astimezone(tz)
+
+
+def current_theme() -> str:
+    try:
+        return THEME_NAME_PATH.read_text().strip()
+    except OSError:
+        return ""
+
+
+def theme_exists(name: str) -> bool:
+    return theme_dir(name) is not None
+
+
+def theme_polarity(name: str) -> str | None:
+    path = theme_dir(name)
+    if path is None:
+        return None
+    colors = path / "colors.toml"
+    try:
+        text = colors.read_text()
+    except OSError:
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("mode"):
+            continue
+        key, _, value = stripped.partition("=")
+        if key.strip() != "mode":
+            continue
+        value = value.split("#", 1)[0].strip().strip('"').strip("'")
+        if value in ("light", "dark"):
+            return value
+    return None
+
+
+def theme_dir(name: str) -> Path | None:
+    try:
+        out = subprocess.check_output(
+            ["omarchy", "theme", "dir", name],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        out = ""
+    if out:
+        path = Path(out)
+        if (path / "colors.toml").is_file():
+            return path
+    slug = name.strip().lower().replace(" ", "-")
+    for root in (HOME / ".config/omarchy/themes", Path("/usr/share/omarchy/themes")):
+        for candidate in (root / name, root / slug):
+            if (candidate / "colors.toml").is_file():
+                return candidate
+    return None
+
+
+def sync_color_scheme(polarity: str) -> None:
+    if polarity not in ("light", "dark"):
+        return
+    scheme = "prefer-light" if polarity == "light" else "prefer-dark"
+    gtk = "Adwaita" if polarity == "light" else "Adwaita-dark"
+    current_scheme = gsettings_get("color-scheme")
+    if current_scheme != scheme:
+        gsettings_set("color-scheme", scheme)
+    current_gtk = gsettings_get("gtk-theme")
+    if current_gtk in ("Adwaita", "Adwaita-dark") and current_gtk != gtk:
+        gsettings_set("gtk-theme", gtk)
+
+
+def gsettings_get(key: str) -> str:
+    try:
+        out = subprocess.check_output(
+            ["gsettings", "get", "org.gnome.desktop.interface", key],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return ""
+    return out.strip().strip("'").strip('"')
+
+
+def gsettings_set(key: str, value: str) -> None:
+    subprocess.run(
+        ["gsettings", "set", "org.gnome.desktop.interface", key, value],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def load_applied() -> dict:
+    data = read_json(APPLY_PATH)
+    return data if isinstance(data, dict) else {}
+
+
+def save_applied(data: dict) -> None:
+    APPLY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = APPLY_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data) + "\n")
+    tmp.replace(APPLY_PATH)
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def parse_utc(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as exc:
+        print(f"omarchy-appearance-auto: theme set failed ({exc.returncode})", file=sys.stderr)
+        sys.exit(exc.returncode or 1)
