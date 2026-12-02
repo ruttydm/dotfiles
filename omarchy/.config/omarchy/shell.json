@@ -7,7 +7,6 @@
   "bar": {
     "position": "top",
     "transparent": false,
-    "centerAnchor": "ruttydm.clock",
     "layout": {
       "left": [
         {
@@ -15,12 +14,31 @@
         },
         {
           "id": "omarchy.workspaces"
+        },
+        {
+          "id": "ruttydm.tailnet"
+        },
+        {
+          "id": "omarchy.spacer",
+          "size": 24
+        },
+        {
+          "id": "io.github.5d0tal1gat0r.stocks",
+          "symbols": [
+            "^GSPC",
+            "TSLA",
+            "SPCX",
+            "SPYI",
+            "JPGL.DE",
+            "EURUSD=X",
+            "EURTHB=X",
+            "ASTS"
+          ],
+          "cycleSeconds": 15,
+          "refreshMinutes": 5
         }
       ],
       "center": [
-        {
-          "id": "omarchy.indicators"
-        },
         {
           "id": "ruttydm.clock",
           "format": "dddd HH:mm:ss",
@@ -28,15 +46,6 @@
           "verticalFormat": "HH\n—\nmm\n—\nss",
           "compareTimezone": "Europe/Brussels",
           "compareLabel": "BRU"
-        },
-        {
-          "id": "io.github.ruttydm.nimbus"
-        },
-        {
-          "id": "omarchy.keyboard-layout"
-        },
-        {
-          "id": "omarchy.system-update"
         }
       ],
       "right": [
@@ -44,21 +53,42 @@
           "id": "omarchy.tray"
         },
         {
-          "id": "io.github.ruttydm.felt-poker"
+          "id": "omamail"
+        },
+        {
+          "id": "omarchy.keyboard-layout"
         },
         {
           "id": "huacnlee.which-key"
         },
         {
-          "id": "omarchy.tailscale"
-        },
-        {
           "id": "omarchy.agents",
           "providers": {
-            "claude": { "enabled": true },
-            "codex": { "enabled": true },
-            "fireworks": { "enabled": false }
+            "agy": {
+              "enabled": true
+            },
+            "claude": {
+              "enabled": true
+            },
+            "codex": {
+              "enabled": true
+            },
+            "cursor": {
+              "enabled": false
+            },
+            "fireworks": {
+              "enabled": false
+            },
+            "grok": {
+              "enabled": true
+            },
+            "grokbot": {
+              "enabled": false
+            }
           }
+        },
+        {
+          "id": "omarchy.tailscale"
         },
         {
           "id": "omarchy.bluetooth"
@@ -73,13 +103,52 @@
           "id": "omarchy.monitor"
         },
         {
-          "id": "ruttydm.tailnet"
-        },
-        {
           "id": "omarchy.power",
           "showPercentage": true
         }
-      ]
+      ],
+      "centerBegin": [
+        {
+          "id": "omarchy.indicators"
+        }
+      ],
+      "centerEnd": [
+        {
+          "id": "omarchy.elsewhen",
+          "cities": [
+            {
+              "name": "Bangkok",
+              "zone": "Asia/Bangkok"
+            },
+            {
+              "name": "Los Angeles",
+              "zone": "America/Los_Angeles"
+            },
+            {
+              "name": "New York",
+              "zone": "America/New_York"
+            },
+            {
+              "name": "London",
+              "zone": "Europe/London"
+            },
+            {
+              "name": "Dubai",
+              "zone": "Asia/Dubai"
+            }
+          ]
+        },
+        {
+          "id": "ruttydm.appearance"
+        },
+        {
+          "id": "io.github.ruttydm.nimbus"
+        },
+        {
+          "id": "omarchy.system-update"
+        }
+      ],
+      "tray": []
     }
   },
   "plugins": [
