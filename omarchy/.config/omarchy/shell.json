@@ -23,19 +23,7 @@
           "size": 24
         },
         {
-          "id": "io.github.5d0tal1gat0r.stocks",
-          "symbols": [
-            "^GSPC",
-            "TSLA",
-            "SPCX",
-            "SPYI",
-            "JPGL.DE",
-            "EURUSD=X",
-            "EURTHB=X",
-            "ASTS"
-          ],
-          "cycleSeconds": 15,
-          "refreshMinutes": 5
+          "id": "ruttydm.rfinance"
         }
       ],
       "center": [

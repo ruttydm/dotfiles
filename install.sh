@@ -140,17 +140,8 @@ install_omarchy_extra_plugins() {
     python3 "$omamail_backend" install
   fi
   # shell.json owns bar order. plugin enable --after would rearrange it.
-  # shell.json already places and configures the quote. Enabling here would add a second copy.
-  # The bar file replaces the upstream scrolling tape with one quote at a time.
-  if [[ ! -d "$HOME/.config/omarchy/plugins/io.github.5d0tal1gat0r.stocks" ]]; then
-    echo "Installing Omarchy stocks ticker"
-    omarchy plugin add https://github.com/5d0tal1gat0r/omarchy-stocks.git --yes
-  fi
-  local quote_overlay="$HOME/.local/share/omarchy/patches/stocks/BarWidget.qml"
-  local quote_target="$HOME/.config/omarchy/plugins/io.github.5d0tal1gat0r.stocks/BarWidget.qml"
-  if [[ -f "$quote_overlay" && -f "$quote_target" ]]; then
-    cp "$quote_overlay" "$quote_target"
-  fi
+  # The quote ticker is the RFinance pill (ginger-hq apps/rfinance), which replaced the
+  # io.github.5d0tal1gat0r.stocks widget; install_ginger runs its installer.
   # Service plugin: Grok and Cursor tabs in the stock Agents panel. shell.json
   # lists it, so do not --enable here (that rewrites the whole bar config).
   if [[ ! -d "$HOME/.config/omarchy/plugins/omarchy-spacexai-usage" ]]; then
@@ -224,7 +215,7 @@ install_timezone_autoupdate() {
 }
 
 # Ginger dev boxes from this laptop: shared SSH connections and mosh to rz and pi,
-# Super+Alt+R/P/T/D, the Ginger menu and ntfy pushes on the desktop. README: Ginger dev boxes.
+# Super+Alt+R/P/T/D/M, the Ginger menu, RFinance and ntfy pushes on the desktop. README: Ginger dev boxes.
 install_ginger() {
   stow_packages ginger || stow_status=$?
   if ! pacman -Q mosh >/dev/null 2>&1; then
@@ -239,7 +230,13 @@ install_ginger() {
   local bindings="$HOME/.config/hypr/bindings.lua" line='require("hypr.ginger")'
   if [[ -f "$bindings" ]] && ! grep -Fqx "$line" "$bindings"; then
     echo "Adding the Ginger keybindings to $bindings"
-    printf '\n-- Ginger dev boxes: Super+Alt+R/P/T/D (dotfiles ginger package)\n%s\n' "$line" >>"$bindings"
+    printf '\n-- Ginger dev boxes: Super+Alt+R/P/T/D/M (dotfiles ginger package)\n%s\n' "$line" >>"$bindings"
+  fi
+  # RFinance, the portfolio bar pill and overlay, lives in the private ginger-hq repo; its
+  # installer links the plugin files and writes the first data file.
+  local rfinance="$HOME/Projects/ginger-hq/apps/rfinance/bin/install"
+  if [[ -x "$rfinance" ]]; then
+    "$rfinance" || echo "RFinance install failed; run $rfinance by hand." >&2
   fi
   # Tailscale SSH runs remote commands with PATH=/usr/local/bin:/usr/bin:/bin and no
   # shell setup, so `ssh tp dev ...` from another box would not find dev otherwise.
