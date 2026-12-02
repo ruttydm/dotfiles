@@ -182,6 +182,7 @@ ensure_glm_usage_collector() {
 }
 
 # Omarchy copies HEY and Basecamp back into the launcher on update.
+# The same hook points Super+Shift+E and Super+Shift+C at Omamail.
 remove_hey_basecamp() {
   local script="$root/omarchy/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
   local link="$HOME/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
