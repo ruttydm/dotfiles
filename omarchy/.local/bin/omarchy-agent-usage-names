@@ -15,6 +15,7 @@ from pathlib import Path
 
 USAGE = Path.home() / ".local" / "state" / "omarchy" / "agents" / "usage"
 SHORT = {
+    "agy": "Agy",
     "claude": "Claude",
     "codex": "Codex",
     "cursor": "Cursor",

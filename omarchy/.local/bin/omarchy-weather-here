@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Point the status-bar weather at the city this machine is actually in.
+#
+# Omarchy keeps a fixed place in weather.json, and Nimbus follows that file
+# while the saved place is still linked to it. A missing file would only help
+# the stock widget, which is not the one on the bar. This refreshes the saved
+# coordinates from the public IP when the city changes. Tunnels are ignored by
+# the NetworkManager dispatcher before it calls this script.
+set -euo pipefail
+
+command -v curl >/dev/null 2>&1 || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+loc_file="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/settings/weather.json"
+
+raw="$(curl -fsS --max-time 8 -A 'omarchy-weather-here' 'https://wttr.in/?format=%l' 2>/dev/null || true)"
+raw="${raw//$'\n'/}"
+if [[ ! "$raw" =~ ^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$ ]]; then
+  exit 0
+fi
+lat="${raw%,*}"
+lon="${raw#*,}"
+
+geo="$(curl -fsS --max-time 8 \
+  -A 'omarchy-weather-here/1.0 (personal status bar)' \
+  -H 'Accept-Language: en' \
+  "https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&zoom=10" 2>/dev/null || true)"
+name="$(jq -r '.address.city // .address.town // .address.village // .address.state // empty' <<<"$geo" 2>/dev/null || true)"
+[[ -n "$name" ]] || exit 0
+
+updated="$(python3 - "$loc_file" "$name" "$lat" "$lon" <<'PY'
+import json, math, sys
+from pathlib import Path
+
+path, name, lat_s, lon_s = sys.argv[1:]
+lat, lon = float(lat_s), float(lon_s)
+
+def far(a_lat, a_lon):
+    # 20 km. IP answers wander inside a city; a real trip should still move.
+    radius = 6371.0
+    p1, p2 = math.radians(a_lat), math.radians(lat)
+    dphi = math.radians(lat - a_lat)
+    dlmb = math.radians(lon - a_lon)
+    h = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(h))) > 20
+
+file = Path(path)
+current = {}
+if file.is_file():
+    try:
+        current = json.loads(file.read_text())
+    except json.JSONDecodeError:
+        current = {}
+same = (
+    isinstance(current, dict)
+    and current.get("name") == name
+    and isinstance(current.get("latitude"), (int, float))
+    and isinstance(current.get("longitude"), (int, float))
+    and not far(float(current["latitude"]), float(current["longitude"]))
+)
+if same:
+    sys.exit(0)
+file.parent.mkdir(parents=True, exist_ok=True)
+tmp = file.with_suffix(".json.tmp")
+tmp.write_text(json.dumps({"name": name, "latitude": lat, "longitude": lon}) + "\n")
+tmp.replace(file)
+print(name)
+PY
+)"
+
+# Nimbus rewrites its linked Home from weather.json the next time it loads
+# the library. A snapshot refresh replaces the forecast the bar is showing.
+if [[ -n "$updated" ]] && command -v nimbus >/dev/null 2>&1; then
+  nimbus places list >/dev/null
+  nimbus snapshot --refresh >/dev/null || true
+  echo "$updated"
+fi
+
+# Day and night follow this place's sunrise, not the system timezone.
+if [[ -x "$HOME/.local/bin/omarchy-appearance-auto" ]]; then
+  "$HOME/.local/bin/omarchy-appearance-auto" || true
+fi

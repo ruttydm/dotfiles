@@ -5,4 +5,5 @@ ConditionPathExists=%h/.local/share/agent-usage-plus-collectors/bin/agent-usage-
 [Service]
 Type=oneshot
 ExecStart=%h/.local/share/agent-usage-plus-collectors/bin/agent-usage-plus-collectors update zai
+ExecStart=%h/.local/bin/omarchy-agent-usage-names
 Nice=10

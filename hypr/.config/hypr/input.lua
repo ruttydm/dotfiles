@@ -58,10 +58,34 @@
 -- global touchpad scroll_factor (Omarchy default 0.4).
 -- o.window("org.omarchy.agent", { scroll_touchpad = 10 })
 
--- Enable touchpad gestures for changing workspaces.
--- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
--- hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- Three-finger horizontal swipe switches workspaces, same motion as macOS
+-- Spaces: the desktop follows the fingers. Independent of natural_scroll,
+-- which stays off (traditional two-finger scroll).
+-- https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
+hl.config({
+  gestures = {
+    workspace_swipe_invert = false,
+    workspace_swipe_create_new = false,
+    -- Default commit is 150px of a perfectly horizontal swipe (300px at 50%).
+    -- This Elan pad cannot do that, so a normal swipe snaps back.
+    workspace_swipe_distance = 200,
+    workspace_swipe_cancel_ratio = 0.25,
+    workspace_swipe_min_speed_to_force = 15,
+    workspace_swipe_direction_lock_threshold = 40,
+  },
+})
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
 -- Enable touchpad gestures for moving focus (helpful on scrolling layout).
 -- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
 -- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
+
+-- MX Master 3S for Mac only. Keep stock DPI and Hyprland sensitivity;
+-- flat accel is what stops flicks from flying. Do not set global
+-- input.sensitivity — that would also change the trackpad, trackpoint,
+-- and NuPhy.
+hl.device({
+  name = "logitech-mx-master-3s-for-mac",
+  sensitivity = 0,
+  accel_profile = "flat",
+})

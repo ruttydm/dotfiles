@@ -26,7 +26,7 @@ stow_packages() {
 }
 
 install_linux_packages() {
-  local pkgs=(stow pipewire-zeroconf ghostty) missing=() pkg
+  local pkgs=(stow pipewire-zeroconf ghostty cmake ninja gcc pkgconf patch python binutils rclone) missing=() pkg
   for pkg in "${pkgs[@]}"; do
     if ! pacman -Q "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
@@ -41,6 +41,71 @@ install_linux_packages() {
     omarchy pkg add "${missing[@]}"
   else
     sudo pacman -S --needed --noconfirm "${missing[@]}"
+  fi
+}
+
+# Starts a cloud mount only after its remote exists. rclone.conf holds tokens
+# and the Apple ID password, so it stays on the machine and out of this repo.
+enable_rclone_mounts() {
+  need_cmd rclone || return 0
+  need_cmd systemctl || return 0
+  local name folder label remotes bookmark file
+  remotes="$(rclone listremotes 2>/dev/null || true)"
+  systemctl --user daemon-reload
+  file="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
+  mkdir -p "$(dirname "$file")"
+  [[ -f "$file" ]] || : >"$file"
+  while IFS='|' read -r name folder label; do
+    [[ -n "$name" ]] || continue
+    grep -qx "${name}:" <<<"$remotes" || continue
+    echo "Enabling rclone mount $name"
+    systemctl --user enable --now "rclone-${name}.service"
+    bookmark="file://${HOME}/Cloud/${folder} ${label}"
+    grep -qxF "$bookmark" "$file" || printf '%s\n' "$bookmark" >>"$file"
+  done <<'EOF'
+gdrive-personal|gdrive-personal|Google Drive
+gdrive-ginger|gdrive-ginger|Ginger Drive
+onedrive-personal|onedrive-personal|OneDrive
+icloud|icloud|iCloud
+EOF
+}
+
+# Omarchy Control and the iCloud apps. Sign-in stays manual. iCloud Drive's
+# own sync is not started: files use the rclone mounts above.
+install_pinned_script() {
+  local url="$1" sha="$2"
+  shift 2
+  local tmp
+  tmp="$(mktemp)"
+  curl -fsSL -o "$tmp" "$url"
+  echo "$sha  $tmp" | sha256sum -c
+  sudo bash "$tmp" "$@"
+  rm -f "$tmp"
+}
+
+install_omarchy_control() {
+  if pacman -Q omarchy-control >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Installing Omarchy Control"
+  install_pinned_script \
+    https://raw.githubusercontent.com/last-refuge/omarchy-control/main/install.sh \
+    503e9a676e886b24069b5cc814c75e1c1c7b45e424938607496b1ce4bf4a91e0 \
+    --yes
+  if need_cmd omarchy-control; then
+    omarchy-control integrate menu || true
+  fi
+}
+
+install_icloud_apps() {
+  if ! pacman -Q icloud-notes >/dev/null 2>&1; then
+    echo "Installing iCloud Notes, Photos, Find My, and Reminders"
+    install_pinned_script \
+      https://github.com/ferdousbhai/icloud-for-omarchy/releases/download/v0.15.1/install.sh \
+      f29c8437689072603c92cce18e13ec3b89a878d24f02307e8406287b3de7bbb8
+  fi
+  if need_cmd systemctl; then
+    systemctl --user enable --now icloud-notes-background.timer icloud-reminders-background.timer 2>/dev/null || true
   fi
 }
 
@@ -67,9 +132,25 @@ ensure_which_key_integration() {
 
 install_omarchy_extra_plugins() {
   ensure_omarchy_git_plugin huacnlee.which-key https://github.com/huacnlee/omarchy-which-key.git
-  omarchy plugin enable huacnlee.which-key --section right --after omarchy.tray
   ensure_which_key_integration
-  omarchy plugin enable omarchy.tailscale --section right --after huacnlee.which-key
+  ensure_omarchy_git_plugin omamail https://github.com/huacnlee/omamail.git
+  local omamail_backend="$HOME/.config/omarchy/plugins/omamail/scripts/backend-runtime.py"
+  if [[ -f "$omamail_backend" ]] && ! python3 "$omamail_backend" status | grep -q '"state": "ready"'; then
+    echo "Installing Omamail backend"
+    python3 "$omamail_backend" install
+  fi
+  # shell.json owns bar order. plugin enable --after would rearrange it.
+  # shell.json already places and configures the quote. Enabling here would add a second copy.
+  # The bar file replaces the upstream scrolling tape with one quote at a time.
+  if [[ ! -d "$HOME/.config/omarchy/plugins/io.github.5d0tal1gat0r.stocks" ]]; then
+    echo "Installing Omarchy stocks ticker"
+    omarchy plugin add https://github.com/5d0tal1gat0r/omarchy-stocks.git --yes
+  fi
+  local quote_overlay="$HOME/.local/share/omarchy/patches/stocks/BarWidget.qml"
+  local quote_target="$HOME/.config/omarchy/plugins/io.github.5d0tal1gat0r.stocks/BarWidget.qml"
+  if [[ -f "$quote_overlay" && -f "$quote_target" ]]; then
+    cp "$quote_overlay" "$quote_target"
+  fi
   # Service plugin: Grok and Cursor tabs in the stock Agents panel. shell.json
   # lists it, so do not --enable here (that rewrites the whole bar config).
   if [[ ! -d "$HOME/.config/omarchy/plugins/omarchy-spacexai-usage" ]]; then
@@ -100,8 +181,19 @@ ensure_glm_usage_collector() {
     systemctl --user daemon-reload
     systemctl --user enable --now omarchy-zai-usage.timer
   fi
+  if [[ -f "$HOME/.config/systemd/user/omarchy-agent-usage-names.path" ]]; then
+    systemctl --user enable --now omarchy-agent-usage-names.path
+    "$HOME/.local/bin/omarchy-agent-usage-names" || true
+  fi
   if [[ -x "$bin" ]]; then
     "$bin" update zai || echo "GLM quota refresh failed; the timer will retry." >&2
+  fi
+}
+
+ensure_bash_aliases() {
+  local line='[[ -r "$HOME/.bash_aliases" ]] && source "$HOME/.bash_aliases"'
+  if ! grep -Fqx "$line" "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n# User aliases managed by dotfiles\n%s\n' "$line" >> "$HOME/.bashrc"
   fi
 }
 
@@ -184,16 +276,37 @@ case "$os" in
       echo "This install script only knows Arch/Omarchy on Linux (needs pacman)." >&2
       exit 1
     fi
-    echo "Setting up Linux packages: hypr pipewire ghostty-linux wallpaper tailscale omarchy"
+    echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone"
     install_linux_packages
-    stow_packages hypr pipewire ghostty-linux wallpaper tailscale omarchy || stow_status=$?
+    stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone || stow_status=$?
+    enable_rclone_mounts
+    install_omarchy_control
+    install_icloud_apps
     install_timezone_autoupdate
+    ensure_bash_aliases
+    if [[ -x "$HOME/.local/bin/cua-setup" ]]; then
+      cua-setup
+      cua-build-hyprland || echo "Cua observation is installed; plugin build needs a matching native profile. See cua/README.md." >&2
+    fi
+    if need_cmd omarchy; then
+      omarchy pkg aur add logiops || true
+    fi
+    if need_cmd logid && [[ -f "$HOME/.config/logid.cfg" ]]; then
+      echo "Installing MX Master 3S logid config and enabling logid"
+      sudo cp "$HOME/.config/logid.cfg" /etc/logid.cfg
+      sudo systemctl enable --now logid.service || true
+    fi
     echo "Restarting PipeWire so AirPlay speakers (HomePods) show up as outputs"
     systemctl --user restart wireplumber pipewire pipewire-pulse
     if [[ -f "$HOME/.config/systemd/user/omarchy-wallpaper-orbit.timer" ]]; then
       echo "Enabling the Omarchy wallpaper orbit timer"
       systemctl --user daemon-reload
       systemctl --user enable --now omarchy-wallpaper-orbit.timer
+    fi
+    if [[ -f "$HOME/.config/systemd/user/omarchy-appearance-auto.timer" ]]; then
+      echo "Enabling sunrise and sunset theme switching"
+      systemctl --user daemon-reload
+      systemctl --user enable --now omarchy-appearance-auto.timer
     fi
     if need_cmd tailscale && tailscale status >/dev/null 2>&1; then
       echo "Enabling Tailscale SSH so other tailnet devices can log in"

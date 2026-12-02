@@ -12,3 +12,4 @@ Type=oneshot
 # burst of writes costs one pass (plus one no-op pass for this script's own rename).
 ExecStartPre=/usr/bin/sleep 3
 ExecStart=%h/.local/bin/omarchy-agent-usage-names
+ExecStart=%h/.local/bin/omarchy-agy-quota

@@ -1,0 +1,11 @@
+[Unit]
+Description=Match the Omarchy theme to sunrise where this machine is
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/omarchy-appearance-auto
+Nice=10
+Environment=PATH=/usr/share/omarchy/bin:%h/.local/bin:/usr/local/bin:/usr/bin
