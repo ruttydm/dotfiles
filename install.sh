@@ -182,6 +182,213 @@ ensure_glm_usage_collector() {
   fi
 }
 
+# tb and tb-bridge talk to the Thunderbird add-on on localhost. The token stays
+# in ~/.config/thunderbird-cli (mode 0700, files 0600) and is never printed.
+# Direct send stays off; that switch is inside the add-on, not here.
+install_thunderbird_bridge() {
+  if ! need_cmd npm; then
+    local candidate
+    for candidate in \
+      "$HOME/.local/share/mise/shims/npm" \
+      "$HOME/.local/share/mise/installs/node/latest/bin/npm"
+    do
+      if [[ -x "$candidate" ]]; then
+        PATH="$(dirname "$candidate"):$PATH"
+        break
+      fi
+    done
+  fi
+  if ! need_cmd npm; then
+    echo "npm is not installed, so the Thunderbird AI Bridge was not installed." >&2
+    return 0
+  fi
+  local json
+  json="$(npm ls -g --prefix "$HOME/.local" --depth=0 --json 2>/dev/null || true)"
+  if ! python3 -c 'import json,sys
+try:
+    deps=(json.loads(sys.argv[1] or "{}")).get("dependencies") or {}
+except Exception:
+    sys.exit(1)
+sys.exit(0 if deps.get("thunderbird-cli",{}).get("version")=="1.2.0" and deps.get("thunderbird-cli-bridge",{}).get("version")=="1.2.0" else 1)' "$json"; then
+    echo "Installing thunderbird-cli and thunderbird-cli-bridge 1.2.0"
+    npm install -g --prefix "$HOME/.local" thunderbird-cli@1.2.0 thunderbird-cli-bridge@1.2.0
+  fi
+
+  python3 - <<'PY'
+import json, os, secrets
+from pathlib import Path
+cfg = Path.home() / ".config" / "thunderbird-cli"
+cfg.mkdir(mode=0o700, exist_ok=True)
+os.chmod(cfg, 0o700)
+env_path = cfg / "bridge.env"
+conf_path = cfg / "config.json"
+
+def read_token(path):
+    if not path.is_file():
+        return None
+    for line in path.read_text().splitlines():
+        if line.startswith("TB_AUTH_TOKEN="):
+            token = line.split("=", 1)[1].strip()
+            return token or None
+    return None
+
+def read_config_token(path):
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return None
+    token = (data.get("bridge") or {}).get("authToken")
+    return token if isinstance(token, str) and token else None
+
+token = read_token(env_path) or read_config_token(conf_path) or secrets.token_hex(32)
+if not env_path.is_file():
+    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(f"TB_AUTH_TOKEN={token}\n")
+else:
+    os.chmod(env_path, 0o600)
+if not conf_path.is_file():
+    payload = {
+        "bridge": {"host": "127.0.0.1", "httpPort": 7700, "authToken": token},
+        "defaults": {"limit": 25, "fields": None, "compact": False, "maxBody": None},
+    }
+    fd = os.open(conf_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(payload, fh, indent=2)
+        fh.write("\n")
+else:
+    os.chmod(conf_path, 0o600)
+print("Thunderbird bridge config is in place")
+PY
+
+  local cache xpi url sha running profile_state
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles"
+  xpi="$cache/thunderbird_ai_bridge-2.2.0-tb.xpi"
+  url="https://github.com/vitalio-sh/thunderbird-cli/releases/download/v1.2.0/thunderbird_ai_bridge-2.2.0-tb.xpi"
+  sha="5aaef054b11f370e5a677b452aded8566509e9d35afc97667aa3fde35bc11631"
+  mkdir -p "$cache"
+  if [[ ! -f "$xpi" ]] || ! echo "$sha  $xpi" | sha256sum -c --status; then
+    echo "Downloading Thunderbird AI Bridge add-on"
+    curl -fsSL -o "$xpi.partial" "$url"
+    mv "$xpi.partial" "$xpi"
+    echo "$sha  $xpi" | sha256sum -c
+  fi
+  if pgrep -x thunderbird >/dev/null 2>&1; then
+    running=running
+  else
+    running=stopped
+  fi
+  profile_state="$(python3 - "$xpi" "$sha" "$running" <<'PY'
+import configparser, hashlib, json, os, shutil, sys
+
+xpi_src, expected, running = sys.argv[1:]
+addon_id = "thunderbird-ai@extension"
+home = os.path.expanduser("~")
+
+def profile():
+    for ini in (
+        os.path.join(home, ".config/thunderbird/profiles.ini"),
+        os.path.join(home, ".thunderbird/profiles.ini"),
+    ):
+        if not os.path.isfile(ini):
+            continue
+        cp = configparser.ConfigParser()
+        cp.read(ini)
+        base = os.path.dirname(ini)
+        installs = [s for s in cp.sections() if s.startswith("Install") and cp.has_option(s, "Default")]
+        installs.sort(key=lambda s: cp.get(s, "Locked", fallback="0") != "1")
+        if installs:
+            return os.path.join(base, cp.get(installs[0], "Default"))
+        for s in cp.sections():
+            if s.startswith("Profile") and cp.get(s, "Name", fallback="") == "default-release":
+                path = cp.get(s, "Path")
+                if cp.get(s, "IsRelative", fallback="1") == "1":
+                    return os.path.join(base, path)
+                return path
+    return None
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+prof = profile()
+if not prof or not os.path.isdir(prof):
+    print("no-profile")
+    raise SystemExit
+dest = os.path.join(prof, "extensions", addon_id + ".xpi")
+if os.path.isfile(dest) and digest(dest) == expected:
+    print("present")
+    raise SystemExit
+if running == "running":
+    print("busy")
+    raise SystemExit
+os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+shutil.copyfile(xpi_src, dest)
+os.chmod(dest, 0o644)
+cache = os.path.join(prof, "addonStartup.json.lz4")
+if os.path.isfile(cache):
+    os.remove(cache)
+# Profile sideloads stay disabled while autoDisableScopes includes the profile
+# bit. Drop that until Thunderbird has enabled this one add-on.
+ext = os.path.join(prof, "extensions.json")
+active = False
+if os.path.isfile(ext):
+    try:
+        data = json.load(open(ext))
+    except json.JSONDecodeError:
+        data = {}
+    for addon in data.get("addons", []):
+        if addon.get("id") == addon_id and addon.get("active") and not addon.get("userDisabled"):
+            active = True
+if not active:
+    user_js = os.path.join(prof, "user.js")
+    marker = "// Let the Thunderbird AI Bridge sideload enable on first launch.\n"
+    pref = 'user_pref("extensions.autoDisableScopes", 0);\n'
+    text = open(user_js).read() if os.path.isfile(user_js) else ""
+    if marker not in text:
+        with open(user_js, "a") as fh:
+            if text and not text.endswith("\n"):
+                fh.write("\n")
+            fh.write(marker)
+            fh.write(pref)
+print("installed")
+PY
+)"
+  case "$profile_state" in
+    present) ;;
+    installed)
+      echo "Thunderbird AI Bridge add-on is in the profile. Open Thunderbird to load it."
+      ;;
+    busy)
+      echo "Thunderbird is running, so the add-on file was left as it is. Quit Thunderbird and re-run ./install.sh to update it." >&2
+      ;;
+    no-profile)
+      echo "Thunderbird has no profile yet. Open it once, then re-run ./install.sh to install the AI Bridge add-on."
+      ;;
+  esac
+
+  if [[ -f "$HOME/.config/systemd/user/tb-bridge.service" ]]; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now tb-bridge.service
+  fi
+}
+
+# The unit ships in the thunderbird package. A copy made before that package
+# existed blocks Stow; an identical copy can be replaced by the link.
+prepare_thunderbird_stow() {
+  local src="$root/thunderbird/.config/systemd/user/tb-bridge.service"
+  local dest="$HOME/.config/systemd/user/tb-bridge.service"
+  [[ -f "$src" && -f "$dest" && ! -L "$dest" ]] || return 0
+  if cmp -s "$src" "$dest"; then
+    rm "$dest"
+  fi
+}
+
 # Omarchy copies HEY and Basecamp back into the launcher on update.
 # The same hook points Super+Shift+E and Super+Shift+C at Thunderbird.
 remove_hey_basecamp() {
@@ -289,9 +496,10 @@ case "$os" in
       echo "This install script only knows Arch/Omarchy on Linux (needs pacman)." >&2
       exit 1
     fi
-    echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone"
+    echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird"
     install_linux_packages
-    stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone || stow_status=$?
+    prepare_thunderbird_stow
+    stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird || stow_status=$?
     remove_hey_basecamp
     enable_rclone_mounts
     install_omarchy_control
@@ -341,6 +549,7 @@ case "$os" in
       echo "Installing extra Omarchy plugins"
       install_omarchy_extra_plugins
     fi
+    install_thunderbird_bridge
     ;;
   *)
     echo "Unsupported OS: $os" >&2
