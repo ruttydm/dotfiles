@@ -53,6 +53,19 @@ touch "$lock" 2>/dev/null || lock=/tmp/omarchy-timezone-auto.lock
 exec 9>"$lock"
 flock -w 30 9 || exit 0
 
+# An exit node presents the exit machine's address. tzupdate would then set
+# the clock to that country, which is home, not where this laptop is.
+if command -v tailscale >/dev/null 2>&1 \
+  && tailscale status --json 2>/dev/null | python3 -c 'import json,sys
+try:
+    peers = (json.load(sys.stdin).get("Peer") or {}).values()
+except Exception:
+    sys.exit(1)
+sys.exit(0 if any(p.get("ExitNode") for p in peers) else 1)'; then
+  logger -t omarchy-timezone "skipping timezone update; Tailscale exit node is on" || true
+  exit 0
+fi
+
 # One reconnect often returns two different zones a couple of seconds apart
 # (Jakarta, then Makassar). Accept a zone only when two samples agree, and
 # ignore a reversal inside three minutes so the bar does not jump an hour.
