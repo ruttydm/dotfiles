@@ -76,6 +76,16 @@ hl.config({
 })
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
+-- Three-finger swipe up opens the workspace overview. The overlay appears
+-- when the swipe finishes. Hyprland does not stream the gesture to the shell.
+hl.gesture({
+  fingers = 3,
+  direction = "up",
+  action = function()
+    hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+  end,
+})
+
 -- Enable touchpad gestures for moving focus (helpful on scrolling layout).
 -- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
 -- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
