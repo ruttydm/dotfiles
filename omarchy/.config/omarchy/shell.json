@@ -145,7 +145,8 @@
     },
     {
       "id": "omarchy-overview",
-      "searchEnabled": false
+      "searchEnabled": false,
+      "wallpaperBlur": false
     }
   ]
 }
