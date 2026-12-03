@@ -146,7 +146,8 @@
     {
       "id": "omarchy-overview",
       "searchEnabled": false,
-      "wallpaperBlur": false
+      "wallpaperBlur": false,
+      "openAnimationMs": 160
     }
   ]
 }
