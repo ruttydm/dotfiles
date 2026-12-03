@@ -144,7 +144,8 @@
       "id": "ruttydm.ginger"
     },
     {
-      "id": "omarchy-overview"
+      "id": "omarchy-overview",
+      "searchEnabled": false
     }
   ]
 }
