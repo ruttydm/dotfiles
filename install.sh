@@ -133,11 +133,12 @@ ensure_which_key_integration() {
 install_omarchy_extra_plugins() {
   ensure_omarchy_git_plugin huacnlee.which-key https://github.com/huacnlee/omarchy-which-key.git
   ensure_which_key_integration
-  ensure_omarchy_git_plugin omamail https://github.com/huacnlee/omamail.git
-  local omamail_backend="$HOME/.config/omarchy/plugins/omamail/scripts/backend-runtime.py"
-  if [[ -f "$omamail_backend" ]] && ! python3 "$omamail_backend" status | grep -q '"state": "ready"'; then
-    echo "Installing Omamail backend"
-    python3 "$omamail_backend" install
+  if ! pacman -Q thunderbird >/dev/null 2>&1; then
+    echo "Installing Thunderbird"
+    omarchy pkg add thunderbird
+  fi
+  if [[ -f /usr/share/applications/org.mozilla.Thunderbird.desktop ]]; then
+    xdg-mime default org.mozilla.Thunderbird.desktop x-scheme-handler/mailto
   fi
   # shell.json owns bar order. plugin enable --after would rearrange it.
   # The quote ticker is the RFinance pill (ginger-hq apps/rfinance), which replaced the
@@ -182,7 +183,7 @@ ensure_glm_usage_collector() {
 }
 
 # Omarchy copies HEY and Basecamp back into the launcher on update.
-# The same hook points Super+Shift+E and Super+Shift+C at Omamail.
+# The same hook points Super+Shift+E and Super+Shift+C at Thunderbird.
 remove_hey_basecamp() {
   local script="$root/omarchy/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
   local link="$HOME/.config/omarchy/hooks/post-update.d/remove-hey-basecamp"
