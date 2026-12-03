@@ -149,7 +149,31 @@ install_omarchy_extra_plugins() {
     echo "Installing Grok and Cursor usage collector"
     omarchy plugin add https://github.com/jexmarc/omarchy-spacexai-usage.git --yes
   fi
+  ensure_omarchy_overview
   ensure_glm_usage_collector
+}
+
+# Mission Control overlay. This Omarchy refuses the published manifest because
+# kind "menu" has no entryPoints.menu. The shell loads the overlay entry, and
+# the menu kind is only what grants the app list, so point menu at that file.
+# shell.json enables the plugin. Do not pass --enable: that rewrites the bar.
+# The manifest edit is local, so `omarchy plugin update omarchy-overview`
+# cannot fast-forward until upstream adds the entry point. Run this again
+# after a reset; it puts the line back.
+ensure_omarchy_overview() {
+  local dir="$HOME/.config/omarchy/plugins/omarchy-overview"
+  local url="https://github.com/AyushKr2003/omarchy-overview.git"
+  local manifest="$dir/manifest.json"
+  if [[ ! -d "$dir/.git" ]]; then
+    echo "Installing workspace overview"
+    rm -rf "$dir"
+    git clone -- "$url" "$dir"
+  fi
+  if [[ -f "$manifest" ]] && ! jq -e '.entryPoints.menu' "$manifest" >/dev/null; then
+    jq '.entryPoints.menu = .entryPoints.overlay' "$manifest" >"$manifest.tmp"
+    mv "$manifest.tmp" "$manifest"
+  fi
+  omarchy-plugin-validate "$dir"
 }
 
 # Writes zai.json only. The stock updater never sees collectors outside
