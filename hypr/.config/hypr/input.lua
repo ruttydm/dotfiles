@@ -76,13 +76,22 @@ hl.config({
 })
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
--- Three-finger swipe up opens the workspace overview. The overlay appears
--- when the swipe finishes. Hyprland does not stream the gesture to the shell.
+-- Three-finger swipe up toggles the workspace overview. Swipe down only
+-- closes it, so a downward swipe never opens the overlay. The overlay
+-- appears when the swipe finishes. Hyprland does not stream the gesture
+-- to the shell.
 hl.gesture({
   fingers = 3,
   direction = "up",
   action = function()
     hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+  end,
+})
+hl.gesture({
+  fingers = 3,
+  direction = "down",
+  action = function()
+    hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
   end,
 })
 
