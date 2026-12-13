@@ -60,7 +60,9 @@
 
 -- Three-finger horizontal swipe switches workspaces, same motion as macOS
 -- Spaces: the desktop follows the fingers. Independent of natural_scroll,
--- which stays off (traditional two-finger scroll).
+-- which stays off (traditional two-finger scroll). Unset Omarchy's 3-finger
+-- defaults first; 4-finger left/right (move window) and 4-finger down
+-- (fullscreen) stay on Omarchy's defaults.
 -- https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
 hl.config({
   gestures = {
@@ -74,24 +76,37 @@ hl.config({
     workspace_swipe_direction_lock_threshold = 40,
   },
 })
+hl.gesture({ fingers = 3, direction = "left", action = "unset" })
+hl.gesture({ fingers = 3, direction = "right", action = "unset" })
+hl.gesture({ fingers = 3, direction = "up", action = "unset" })
+hl.gesture({ fingers = 3, direction = "down", action = "unset" })
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
--- Three-finger swipe up toggles the workspace overview. Swipe down only
--- closes it, so a downward swipe never opens the overlay. The overlay
--- appears when the swipe finishes. Hyprland does not stream the gesture
--- to the shell.
+-- Three-finger swipe up toggles the workspace overview (switcher), and
+-- three-finger swipe down toggles the AI/agent console (qconsole). When either
+-- overlay is open, swiping in the opposite direction closes it instead of
+-- opening the other on top.
+local function qconsole_visible()
+  local ws = hl.get_workspace("special:qconsole")
+  return ws ~= nil and ws.visible == true
+end
+
 hl.gesture({
   fingers = 3,
   direction = "up",
   action = function()
-    hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+    if qconsole_visible() then
+      hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))
+    else
+      hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+    end
   end,
 })
 hl.gesture({
   fingers = 3,
   direction = "down",
   action = function()
-    hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
+    hl.exec_cmd('if [ "$(omarchy-shell -q overview state)" = open ]; then omarchy-shell shell hide omarchy-overview; else hyprctl dispatch togglespecialworkspace qconsole; fi')
   end,
 })
 

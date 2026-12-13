@@ -1,13 +1,58 @@
 {
-  "version": 1,
-  "idle": {
-    "screensaver": 150,
-    "lock": 300
-  },
   "bar": {
-    "position": "top",
-    "transparent": false,
+    "background": "none",
     "layout": {
+      "center": [
+        {
+          "compareLabel": "BRU",
+          "compareTimezone": "Europe/Brussels",
+          "format": "dddd HH:mm:ss",
+          "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "ruttydm.clock",
+          "verticalFormat": "HH\n—\nmm\n—\nss"
+        }
+      ],
+      "centerBegin": [
+        {
+          "id": "omarchy.indicators"
+        }
+      ],
+      "centerEnd": [
+        {
+          "cities": [
+            {
+              "name": "Bangkok",
+              "zone": "Asia/Bangkok"
+            },
+            {
+              "name": "Los Angeles",
+              "zone": "America/Los_Angeles"
+            },
+            {
+              "name": "New York",
+              "zone": "America/New_York"
+            },
+            {
+              "name": "London",
+              "zone": "Europe/London"
+            },
+            {
+              "name": "Dubai",
+              "zone": "Asia/Dubai"
+            }
+          ],
+          "id": "omarchy.elsewhen"
+        },
+        {
+          "id": "ruttydm.appearance"
+        },
+        {
+          "id": "io.github.ruttydm.nimbus"
+        },
+        {
+          "id": "omarchy.system-update"
+        }
+      ],
       "left": [
         {
           "id": "omarchy.menu"
@@ -23,22 +68,16 @@
           "size": 24
         },
         {
+          "chartRange": "1y",
           "id": "ruttydm.rfinance"
-        }
-      ],
-      "center": [
-        {
-          "id": "ruttydm.clock",
-          "format": "dddd HH:mm:ss",
-          "formatAlt": "d MMMM 'W'ww yyyy",
-          "verticalFormat": "HH\n—\nmm\n—\nss",
-          "compareTimezone": "Europe/Brussels",
-          "compareLabel": "BRU"
         }
       ],
       "right": [
         {
           "id": "omarchy.tray"
+        },
+        {
+          "id": "omarchy.camera"
         },
         {
           "id": "omarchy.keyboard-layout"
@@ -82,6 +121,9 @@
           "id": "omarchy.network"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "id": "omarchy.audio"
         },
         {
@@ -92,49 +134,16 @@
           "showPercentage": true
         }
       ],
-      "centerBegin": [
-        {
-          "id": "omarchy.indicators"
-        }
-      ],
-      "centerEnd": [
-        {
-          "id": "omarchy.elsewhen",
-          "cities": [
-            {
-              "name": "Bangkok",
-              "zone": "Asia/Bangkok"
-            },
-            {
-              "name": "Los Angeles",
-              "zone": "America/Los_Angeles"
-            },
-            {
-              "name": "New York",
-              "zone": "America/New_York"
-            },
-            {
-              "name": "London",
-              "zone": "Europe/London"
-            },
-            {
-              "name": "Dubai",
-              "zone": "Asia/Dubai"
-            }
-          ]
-        },
-        {
-          "id": "ruttydm.appearance"
-        },
-        {
-          "id": "io.github.ruttydm.nimbus"
-        },
-        {
-          "id": "omarchy.system-update"
-        }
-      ],
       "tray": []
-    }
+    },
+    "position": "top"
+  },
+  "dock": {
+    "visibility": "hidden"
+  },
+  "idle": {
+    "lock": 300,
+    "screensaver": 150
   },
   "plugins": [
     {
@@ -145,10 +154,14 @@
     },
     {
       "id": "omarchy-overview",
-      "searchEnabled": false,
-      "wallpaperBlur": false,
       "openAnimationMs": 160,
-      "showIcons": true
+      "searchEnabled": false,
+      "showIcons": true,
+      "wallpaperBlur": false
+    },
+    {
+      "id": "io.voxtype.settings"
     }
-  ]
+  ],
+  "version": 1
 }
