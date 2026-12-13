@@ -7,15 +7,59 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$root"
 
 os="$(uname -s)"
+arch="$(uname -m)"
+
+# Which laptop this is. ThinkPad-only packages (dock monitor layout, Intel SOF
+# audio, logiops, Cua) are linked only on "thinkpad". Override with
+# DOTFILES_PROFILE=thinkpad|apple|generic ./install.sh
+detect_profile() {
+  local model=""
+  if [[ -r /proc/device-tree/model ]]; then
+    model="$(tr -d '\0' </proc/device-tree/model)"
+  elif [[ -r /sys/class/dmi/id/product_version ]]; then
+    model="$(cat /sys/class/dmi/id/product_version /sys/class/dmi/id/product_family 2>/dev/null || true)"
+  fi
+  case "$model" in
+    *Apple*) echo apple ;;
+    *ThinkPad*) echo thinkpad ;;
+    *) echo generic ;;
+  esac
+}
+profile="${DOTFILES_PROFILE:-}"
+if [[ "$os" == Linux && -z "$profile" ]]; then
+  profile="$(detect_profile)"
+fi
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1
+}
+
+# A fresh Omarchy install writes its own copy of some files this repo manages
+# (hypr/input.lua, ghostty/config, ...). A copy that is still byte-for-byte
+# Omarchy's template holds nothing of yours, so it is moved aside as
+# <file>.omarchy-default and the link can go in. A file you changed is left
+# alone and Stow stops on it, as before.
+move_aside_omarchy_templates() {
+  local pkg="$1" src rel dest template
+  local templates="${OMARCHY_PATH:-/usr/share/omarchy}/config"
+  [[ -d "$templates" ]] || return 0
+  while IFS= read -r -d '' src; do
+    rel="${src#"$root/$pkg/"}"
+    [[ "$rel" == .config/* ]] || continue
+    dest="$HOME/$rel"
+    template="$templates/${rel#.config/}"
+    if [[ -f "$dest" && ! -L "$dest" && -f "$template" ]] && cmp -s "$dest" "$template"; then
+      echo "Moving Omarchy's untouched $dest aside to ${dest}.omarchy-default"
+      mv "$dest" "${dest}.omarchy-default"
+    fi
+  done < <(find "$root/$pkg" -type f -print0)
 }
 
 stow_packages() {
   local pkg status=0
   for pkg in "$@"; do
     echo "Linking $pkg"
+    [[ "$os" == Linux ]] && move_aside_omarchy_templates "$pkg"
     if stow --restow --target="$HOME" "$pkg"; then
       continue
     fi
@@ -26,7 +70,9 @@ stow_packages() {
 }
 
 install_linux_packages() {
-  local pkgs=(stow pipewire-zeroconf ghostty cmake ninja gcc pkgconf patch python binutils rclone) missing=() pkg
+  # The compiler toolchain that used to be here built the Cua Hyprland plugin;
+  # that is an Omarchy package now (cua/README.md).
+  local pkgs=(stow pipewire-zeroconf ghostty jq python rclone) missing=() pkg
   for pkg in "${pkgs[@]}"; do
     if ! pacman -Q "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
@@ -85,6 +131,10 @@ install_pinned_script() {
 
 install_omarchy_control() {
   if pacman -Q omarchy-control >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ "$arch" != x86_64 ]]; then
+    echo "Skipping Omarchy Control: upstream only builds it for x86_64, this is $arch."
     return 0
   fi
   echo "Installing Omarchy Control"
@@ -520,24 +570,31 @@ case "$os" in
       echo "This install script only knows Arch/Omarchy on Linux (needs pacman)." >&2
       exit 1
     fi
-    echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird"
+    linux_pkgs=(bash hypr pipewire ghostty-linux wallpaper tailscale omarchy rclone thunderbird)
+    # ThinkPad X1 hardware: dock monitor layout, Intel SOF speaker profile,
+    # the MX Master logid config and Cua (its Hyprland plugin is x86_64 only).
+    if [[ "$profile" == thinkpad ]]; then
+      linux_pkgs+=(hypr-tp pipewire-sof logiops cua)
+    fi
+    echo "Profile: $profile ($arch)"
+    echo "Setting up Linux packages: ${linux_pkgs[*]}"
     install_linux_packages
     prepare_thunderbird_stow
-    stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird || stow_status=$?
+    stow_packages "${linux_pkgs[@]}" || stow_status=$?
     remove_hey_basecamp
     enable_rclone_mounts
     install_omarchy_control
     install_icloud_apps
     install_timezone_autoupdate
     ensure_bash_aliases
-    if [[ -x "$HOME/.local/bin/cua-setup" ]]; then
+    if [[ "$profile" == thinkpad && -x "$HOME/.local/bin/cua-setup" ]]; then
       cua-setup
       cua-build-hyprland || echo "Cua observation is installed; plugin build needs a matching native profile. See cua/README.md." >&2
     fi
-    if need_cmd omarchy; then
+    if [[ "$profile" == thinkpad ]] && need_cmd omarchy; then
       omarchy pkg aur add logiops || true
     fi
-    if need_cmd logid && [[ -f "$HOME/.config/logid.cfg" ]]; then
+    if [[ "$profile" == thinkpad ]] && need_cmd logid && [[ -f "$HOME/.config/logid.cfg" ]]; then
       echo "Installing MX Master 3S logid config and enabling logid"
       sudo cp "$HOME/.config/logid.cfg" /etc/logid.cfg
       sudo systemctl enable --now logid.service || true

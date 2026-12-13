@@ -7,7 +7,7 @@
 --   input = {
 --     -- Use multiple keyboard layouts and switch between them with Left Alt + Right Alt.
 --     kb_layout = "us,dk,eu",
---     kb_options = "compose:caps,shift:both_capslock_cancel,grp:alts_toggle",
+--     kb_options = "omarchy:shift_caps_compose,grp:alts_toggle",
 --
 --     -- Use a specific keyboard variant if needed (e.g. intl for international keyboards).
 --     kb_variant = "intl",
@@ -38,48 +38,50 @@
 --       -- Enable the touchpad while typing.
 --       disable_while_typing = false,
 --
---       -- Left-click-and-drag with three fingers.
+--       -- Left-click-and-drag with three fingers. Turn off Omarchy's
+--       -- three-finger gestures with omarchy_default_gestures = false first.
 --       drag_3fg = 1,
+--
+--       -- Make taps only click: a tap followed by a touch-and-move no longer
+--       -- starts a drag or a text selection.
+--       tap_and_drag = false,
 --     },
 --   },
 -- })
 
+-- Ignore the touchpad's three-finger tap. It is a middle click, which pastes
+-- the last selected text in most apps. Limited to the touchpad, so a mouse's
+-- middle button keeps working. Find your touchpad's name with: hyprctl devices
+-- hl.bind("mouse:274", function() end, {
+--   device = { inclusive = true, list = { "your-touchpad-name" } },
+-- })
+
 -- App-specific touchpad scroll speeds.
--- o.window("(Alacritty|kitty|foot)", { scroll_touchpad = 1.5 })
+-- o.window("(Alacritty|kitty)", { scroll_touchpad = 1.5 })
+-- o.window("foot", { scroll_touchpad = 2.0 })
 -- o.window("com.mitchellh.ghostty", { scroll_touchpad = 0.2 })
 
--- Omarchy default for Ghostty is scroll_touchpad = 0.2 (in the packaged
--- input.lua). Leave that in place; do not override it here.
--- o.window("com.mitchellh.ghostty", { scroll_touchpad = 1.5 })
+-- Change one of Omarchy's touchpad gestures by unsetting it first, since
+-- Hyprland rejects a second gesture on the same fingers and direction. This
+-- makes a three-finger swipe move focus instead (helpful on scrolling layout).
+-- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
+-- hl.gesture({ fingers = 3, direction = "left", action = "unset" })
+-- hl.gesture({ fingers = 3, direction = "right", action = "unset" })
+-- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
+-- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
 
--- Agent windows use --app-id=org.omarchy.agent, so they miss the
--- (Alacritty|kitty|foot) scroll_touchpad = 1.5 rule. Fullscreen TUIs also skip
--- the terminal's own scrollback multiplier. Leave unset so Hyprland uses the
--- global touchpad scroll_factor (Omarchy default 0.4).
--- o.window("org.omarchy.agent", { scroll_touchpad = 10 })
+-- ---------------------------------------------------------------------------
+-- dotfiles overrides (shared by every laptop). Everything above is Omarchy's
+-- 4.6 template, kept verbatim so a diff against it stays readable.
+-- ---------------------------------------------------------------------------
 
--- Three-finger horizontal swipe switches workspaces, same motion as macOS
--- Spaces: the desktop follows the fingers. Independent of natural_scroll,
--- which stays off (traditional two-finger scroll).
--- https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
-hl.config({
-  gestures = {
-    workspace_swipe_invert = false,
-    workspace_swipe_create_new = false,
-    -- Default commit is 150px of a perfectly horizontal swipe (300px at 50%).
-    -- This Elan pad cannot do that, so a normal swipe snaps back.
-    workspace_swipe_distance = 200,
-    workspace_swipe_cancel_ratio = 0.25,
-    workspace_swipe_min_speed_to_force = 15,
-    workspace_swipe_direction_lock_threshold = 40,
-  },
-})
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
-
--- Three-finger swipe up toggles the workspace overview. Swipe down only
--- closes it, so a downward swipe never opens the overlay. The overlay
--- appears when the swipe finishes. Hyprland does not stream the gesture
--- to the shell.
+-- Three-finger gestures. Left/right stay Omarchy's workspace switch.
+-- Up opens the workspace overview (Mission Control), down drops the AI console
+-- in from the top, where it slides from. The Omarchy menu is Super+Space only.
+-- Hyprland rejects a second gesture on the same fingers and direction, so
+-- Omarchy's up (console) and down (menu) are unset first.
+hl.gesture({ fingers = 3, direction = "up", action = "unset" })
+hl.gesture({ fingers = 3, direction = "down", action = "unset" })
 hl.gesture({
   fingers = 3,
   direction = "up",
@@ -87,22 +89,12 @@ hl.gesture({
     hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
   end,
 })
-hl.gesture({
-  fingers = 3,
-  direction = "down",
-  action = function()
-    hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
-  end,
-})
-
--- Enable touchpad gestures for moving focus (helpful on scrolling layout).
--- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
--- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
+hl.gesture({ fingers = 3, direction = "down", action = "special", workspace_name = "qconsole" })
 
 -- MX Master 3S for Mac only. Keep stock DPI and Hyprland sensitivity;
 -- flat accel is what stops flicks from flying. Do not set global
--- input.sensitivity — that would also change the trackpad, trackpoint,
--- and NuPhy.
+-- input.sensitivity: that would also change the trackpad and keyboards.
+-- Does nothing on a machine the mouse is not paired with.
 hl.device({
   name = "logitech-mx-master-3s-for-mac",
   sensitivity = 0,

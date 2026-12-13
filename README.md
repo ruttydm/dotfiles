@@ -14,7 +14,12 @@ git clone https://github.com/ruttydm/dotfiles.git ~/Projects/dotfiles
 | Machine | What the script installs | What it links |
 |---|---|---|
 | macOS | `stow` (Homebrew) | `ghostty`, `herdr` |
-| Omarchy / Arch | `stow`, `pipewire-zeroconf`, `ghostty`, `mosh`, Zen Browser | `hypr`, `pipewire`, `ghostty-linux`, `wallpaper`, `tailscale`, `omarchy`, `ginger`, `thunderbird` |
+| Omarchy / Arch, any laptop | `stow`, `pipewire-zeroconf`, `ghostty`, `jq`, `rclone`, `mosh`, Zen Browser | `bash`, `hypr`, `pipewire`, `ghostty-linux`, `wallpaper`, `tailscale`, `omarchy`, `rclone`, `thunderbird`, `ginger` |
+| + ThinkPad X1 (`thinkpad` profile) | logiops (AUR), Omarchy Control, Cua | `hypr-tp`, `pipewire-sof`, `logiops`, `cua` |
+
+The installer picks the profile from the hardware: `apple` (Asahi MacBook, `/proc/device-tree/model`), `thinkpad` (DMI), otherwise `generic`. Only `thinkpad` gets the ThinkPad hardware packages; the Mac's display scaling, trackpad and audio already work out of the box. Force one with `DOTFILES_PROFILE=thinkpad ./install.sh`. Omarchy Control is skipped on anything but x86_64, because upstream only builds it for x86_64.
+
+A fresh Omarchy writes its own copy of some managed files (`~/.config/hypr/input.lua`, `~/.config/ghostty/config`, ...). When that copy is still byte-for-byte Omarchy's template, the installer moves it aside as `<file>.omarchy-default` and links this repo's file. A file you have changed is never moved: Stow stops on it and you merge by hand.
 
 On Linux, pick **Office** in the volume mixer to play through the HomePod stereo pair. Do not pick **Office (2)**; that is the pair member, not the leader. The installer also clones [Pierre-Aoki Netrunner](https://github.com/Pierre-Aoki/omarchy-netrunner-theme) into `~/.config/omarchy/themes/netrunner` if it is missing (`omarchy theme install`, not Stow).
 
@@ -22,13 +27,16 @@ You can re-run `./install.sh` any time. It is safe if things are already install
 
 ## Packages
 
-- `cua` — Cua desktop driver, shared user service, Codex/Claude/Grok MCP integration, and a pinned local Hyprland input-plugin build. See [setup, verification, and limitations](cua/README.md).
+- `cua` — ThinkPad only (the Hyprland plugin is built for x86_64). Cua desktop driver, shared user service, Codex/Claude/Grok MCP integration, and the Omarchy-packaged Hyprland input plugin. See [setup, verification, and limitations](cua/README.md).
 - `bash` — Linux Bash aliases, loaded from `~/.bash_aliases` by `~/.bashrc`. `cl` launches `claude --dangerously-skip-permissions`, leaving Omarchy's `cy` (Codex), `cx` (Claude auto mode), and `a` (default agent) aliases intact. The installer adds the source line without replacing your existing Bash configuration.
 - `ghostty` — macOS Ghostty config. Follows macOS Automatic appearance (Vesper in Dark, Gruvbox Light in Light). Do not Stow this on Linux.
 - `ghostty-linux` — Omarchy Ghostty config at `~/.config/ghostty/config`. Includes Omarchy theme colors so `omarchy theme set` still works. Click-to-open links work (unlike Foot).
 - `herdr` — Mac Herdr config. Do not Stow this on Omarchy: that machine keeps Omarchy's local Herdr keymap.
-- `hypr` — Omarchy-only Hyprland overrides: agent/Ghostty touchpad scroll, plus the X1 Carbon dock layout (HDMI Philips left, USB-C Dell primary in the middle, laptop right at scale 1.25).
+- `hypr` — Omarchy Hyprland input overrides shared by every laptop: Omarchy 4.6's `input.lua` template plus the three-finger gestures and the MX Master rule. Gestures: left/right switch workspace (Omarchy's), **up** toggles the workspace overview, **down** toggles the AI console (it drops in from the top). The Omarchy menu is Super+Space only.
+- `hypr-tp` — ThinkPad only. The X1 Carbon dock layout (HDMI Philips left, USB-C Dell primary in the middle, laptop right at scale 1.25). Other machines keep Omarchy's own `monitors.lua`.
 - `pipewire` — Linux only. Turns on AirPlay discovery so HomePods appear as audio outputs.
+- `logiops` — ThinkPad only. MX Master 3S button and thumb-wheel mapping for `logid` (gesture button: tap Omarchy menu, left/right workspace, up scratchpad, down fullscreen; thumb wheel volume). Installed to `/etc/logid.cfg` by `install.sh`.
+- `pipewire-sof` — ThinkPad only. Intel SOF HDA puts Speaker and Headphones in exclusive profiles; this WirePlumber hook keeps the laptop speakers selectable. Does nothing on other audio hardware.
 - `wallpaper` — Linux only. A user systemd timer that rotates the current Omarchy theme's still wallpapers every 15 minutes. The next image is chosen by pushing CSPRNG noise through Lorenz, logistic, Ikeda, Weyl, Arnold, and Blum–Blum–Shub maps, then taking the orbit modulo the wallpaper count (skipping the current still). Preview with `omarchy-wallpaper-orbit --dry-run`. Stop with `systemctl --user disable --now omarchy-wallpaper-orbit.timer`.
 - `tailscale` — Linux only. Turns on Tailscale SSH so other devices on the tailnet can `ssh` in, and opens TCP/22 on `tailscale0` only (not public Wi-Fi). `install.sh` runs `enable-tailscale-ssh` when Tailscale is already logged in. A post-boot hook re-asserts `tailscale set --ssh`. Re-run with `enable-tailscale-ssh`.
 - `rclone` — Linux only. Live mounts for Google Drive personal, Ginger Media Google Drive, OneDrive personal, and iCloud Drive under `~/Cloud`, bookmarked in Files. A mount starts only after its remote exists. `~/.config/rclone/rclone.conf` holds the tokens and stays on the machine.
@@ -131,7 +139,8 @@ Preview without changing anything:
 
 ```sh
 cd ~/Projects/dotfiles
-stow --simulate --verbose=2 --target="$HOME" hypr pipewire ghostty-linux wallpaper tailscale omarchy ginger thunderbird   # Linux
+stow --simulate --verbose=2 --target="$HOME" bash hypr pipewire ghostty-linux wallpaper tailscale omarchy rclone thunderbird ginger   # Linux
+stow --simulate --verbose=2 --target="$HOME" hypr-tp pipewire-sof logiops cua   # + ThinkPad
 stow --simulate --verbose=2 --target="$HOME" ghostty herdr                 # macOS
 ```
 
@@ -140,7 +149,8 @@ stow --simulate --verbose=2 --target="$HOME" ghostty herdr                 # mac
 ```sh
 cd ~/Projects/dotfiles
 stow --delete --target="$HOME" ghostty herdr                      # macOS
-stow --delete --target="$HOME" hypr pipewire ghostty-linux wallpaper tailscale omarchy ginger thunderbird  # Omarchy / Arch
+stow --delete --target="$HOME" bash hypr pipewire ghostty-linux wallpaper tailscale omarchy rclone thunderbird ginger  # Omarchy / Arch
+stow --delete --target="$HOME" hypr-tp pipewire-sof logiops cua   # + ThinkPad
 ```
 
 Deleting Stow links does not delete the tracked files in this repository.
