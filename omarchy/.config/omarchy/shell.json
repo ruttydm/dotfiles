@@ -56,23 +56,11 @@
         {
           "id": "omarchy.agents",
           "providers": {
-            "agy": {
-              "enabled": true
-            },
-            "claude": {
-              "enabled": true
-            },
-            "codex": {
-              "enabled": true
-            },
             "cursor": {
               "enabled": false
             },
             "fireworks": {
               "enabled": false
-            },
-            "grok": {
-              "enabled": true
             },
             "grokbot": {
               "enabled": false

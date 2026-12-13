@@ -643,6 +643,11 @@ if ((stow_status == 0)); then
 else
   echo "Finished with some packages unlinked. Re-run after resolving the conflicts above." >&2
 fi
+if [[ "$os" == Linux && -x "$root/bin/omarchy-config-drift" ]]; then
+  echo
+  echo "Omarchy configs this machine is missing or has older copies of:"
+  "$root/bin/omarchy-config-drift" || true
+fi
 if [[ "$os" == Linux ]]; then
   echo "To play through the Office HomePods, pick 'Office' in the volume mixer (the stereo-pair leader, not 'Office (2)')."
 fi

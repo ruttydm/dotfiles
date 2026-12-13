@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Compare ~/.config with the configs this Omarchy ships ($OMARCHY_PATH/config).
+# A machine installed on an older Omarchy (the ThinkPad predates 4.5) keeps its
+# old copies and never gets files added later. Nothing here overwrites a file.
+#
+#   bin/omarchy-config-drift           report: missing, changed, dotfiles
+#   bin/omarchy-config-drift --apply   also copy in the missing files
+#
+# A changed file is yours or an old template: compare it, then take Omarchy's
+# with `omarchy-refresh-config <path>` (that backs yours up) if you want it.
+# Files linked from this repo are listed as dotfiles and never touched.
+set -euo pipefail
+
+apply=0
+[[ "${1:-}" == --apply ]] && apply=1
+
+shipped="${OMARCHY_PATH:-/usr/share/omarchy}/config"
+[[ -d "$shipped" ]] || { echo "No Omarchy configs at $shipped" >&2; exit 1; }
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+missing=() changed=() managed=()
+while IFS= read -r -d '' src; do
+  rel="${src#"$shipped/"}"
+  dest="$HOME/.config/$rel"
+  if [[ -L "$dest" && "$(readlink -f "$dest")" == "$repo"/* ]]; then
+    managed+=("$rel")
+  elif [[ ! -e "$dest" ]]; then
+    missing+=("$rel")
+  elif ! cmp -s "$src" "$dest"; then
+    changed+=("$rel")
+  fi
+done < <(find "$shipped" -type f -print0 | sort -z)
+
+section() {
+  local title="$1"; shift
+  (($#)) || return 0
+  echo "$title ($#):"
+  printf '  %s\n' "$@"
+}
+
+section "Missing, Omarchy ships it but ~/.config has none" "${missing[@]}"
+section "Changed from Omarchy's current copy (yours, or an old template)" "${changed[@]}"
+section "Managed by dotfiles" "${managed[@]}"
+
+if ((apply)) && ((${#missing[@]})); then
+  for rel in "${missing[@]}"; do
+    mkdir -p "$(dirname "$HOME/.config/$rel")"
+    cp -n "$shipped/$rel" "$HOME/.config/$rel"
+    echo "Copied $rel"
+  done
+elif ((${#missing[@]})); then
+  echo "Run with --apply to copy the missing files in."
+fi
+if ((${#changed[@]})); then
+  echo "Compare one: diff $shipped/<path> ~/.config/<path>"
+  echo "Take Omarchy's (backs yours up): omarchy-refresh-config <path>"
+fi

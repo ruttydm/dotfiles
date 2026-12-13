@@ -94,6 +94,23 @@ The service runs at `Nice=19` with idle IO priority and `MemoryMax=48M`. It reco
 
 `install.sh` also sets `git config --global init.defaultBranch main`, appends `require("hypr.ginger")` to `~/.config/hypr/bindings.lua`, and links `dev` into `/usr/local/bin` (sudo), because Tailscale SSH runs remote commands with a bare `PATH` and no shell setup.
 
+## Bringing an older Omarchy machine up to date (the ThinkPad)
+
+The ThinkPad was installed before Omarchy 4.5. Omarchy updates its own files in `/usr/share/omarchy`, but never adds or replaces files in `~/.config` that a newer release ships. The shared files in this repo (`hypr/input.lua`, `omarchy/shell.json`) are now Omarchy 4.6's templates with only our changes on top, so linking them brings those up to date too.
+
+```sh
+cd ~/Projects/dotfiles
+git pull --ff-only
+bin/omarchy-config-drift            # what is missing, what differs, what dotfiles manages
+bin/omarchy-config-drift --apply    # copy in only the missing files; nothing is overwritten
+./install.sh                        # detects the thinkpad profile; re-links everything
+hyprctl reload
+```
+
+For each file listed as changed, compare it (`diff /usr/share/omarchy/config/<path> ~/.config/<path>`). Take Omarchy's copy with `omarchy-refresh-config <path>`, which keeps yours as `<file>.bak.<time>`. `install.sh` prints the same report at the end.
+
+On the bar, Nimbus gave way to the stock `omarchy.weather` widget, which reads the same `weather.json` that `omarchy-weather-here` writes. Put `io.github.ruttydm.nimbus` back in `centerEnd` once Nimbus is on GitHub, so both laptops can install it.
+
 ## Daily workflow
 
 On the machine where you make a change:
