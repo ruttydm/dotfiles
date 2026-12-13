@@ -72,7 +72,8 @@ stow_packages() {
 install_linux_packages() {
   # The compiler toolchain that used to be here built the Cua Hyprland plugin;
   # that is an Omarchy package now (cua/README.md).
-  local pkgs=(stow pipewire-zeroconf ghostty jq python rclone) missing=() pkg
+  # npm: the Thunderbird AI Bridge CLI. python-yaml: RFinance (ginger-hq).
+  local pkgs=(stow pipewire-zeroconf ghostty jq python python-yaml npm rclone) missing=() pkg
   for pkg in "${pkgs[@]}"; do
     if ! pacman -Q "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
@@ -522,6 +523,17 @@ install_ginger() {
     else
       sudo pacman -S --needed --noconfirm mosh || echo "Could not install mosh; rz falls back to ssh." >&2
     fi
+  fi
+  # ~/.ssh/config pins rz and pi by IP with ginger-dev's known_hosts, written from
+  # boxes.toml. A laptop that is not a dev box still needs that file, so clone
+  # ginger-dev (no `dev setup`) and write only the host keys.
+  local gd="$HOME/Projects/ginger-dev"
+  if [[ ! -d "$gd" ]] && need_cmd gh && gh auth status >/dev/null 2>&1; then
+    echo "Cloning ginger-dev for the box list and host keys"
+    gh repo clone ruttydm/ginger-dev "$gd" -- -q || true
+  fi
+  if [[ -x "$gd/bin/dev" ]]; then
+    "$gd/bin/dev" box trust rz >/dev/null || echo "Could not write ginger-dev known_hosts; run: $gd/bin/dev box trust rz" >&2
   fi
   # bindings.lua belongs to Omarchy and Which Key, so only a require line goes in.
   local bindings="$HOME/.config/hypr/bindings.lua" line='require("hypr.ginger")'
