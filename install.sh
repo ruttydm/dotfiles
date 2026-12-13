@@ -512,6 +512,29 @@ install_timezone_autoupdate() {
   fi
 }
 
+# Vivaldi on the MacBook. Arch's own recipe builds it for aarch64 from Vivaldi's
+# official build, pinned by sha512, but Arch Linux ARM does not ship the package,
+# so build it here. A re-run rebuilds only when Arch's recipe has a newer version.
+install_vivaldi() {
+  local src="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/vivaldi-pkgbuild" want have
+  if [[ -d "$src/.git" ]]; then
+    git -C "$src" pull -q --ff-only || true
+  else
+    mkdir -p "$(dirname "$src")"
+    git clone -q https://gitlab.archlinux.org/archlinux/packaging/packages/vivaldi.git "$src"
+  fi
+  want="$(source "$src/PKGBUILD" >/dev/null 2>&1; echo "$pkgver-$pkgrel")"
+  have="$(pacman -Q vivaldi 2>/dev/null | awk '{print $2}' || true)"
+  if [[ "$have" != "$want" ]]; then
+    echo "Building Vivaldi $want from Arch's recipe"
+    (cd "$src" && makepkg -si --needed --noconfirm)
+  fi
+  # omarchy default browser only knows its own list; set the handler the way it
+  # does, through mimeapps.list. omarchy-launch-browser follows that file.
+  env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings set default-web-browser vivaldi-stable.desktop
+  echo "Vivaldi is the default browser"
+}
+
 # Ginger dev boxes from this laptop: shared SSH connections and mosh to rz and pi,
 # Super+Alt+R/P/T/D/M, the Ginger menu, RFinance and ntfy pushes on the desktop. README: Ginger dev boxes.
 install_ginger() {
@@ -632,9 +655,14 @@ case "$os" in
     install_ginger
     if need_cmd omarchy; then
       omarchy default terminal ghostty
-      echo "Installing Zen Browser and making it the default"
+      # Zen everywhere; the MacBook defaults to Vivaldi instead.
+      echo "Installing Zen Browser"
       omarchy install browser zen
-      omarchy default browser zen
+      if [[ "$profile" == apple ]]; then
+        install_vivaldi || echo "Vivaldi build failed; Zen stays the default." >&2
+      else
+        omarchy default browser zen
+      fi
       if [[ ! -d "$HOME/.config/omarchy/themes/netrunner" ]]; then
         echo "Installing Pierre-Aoki Netrunner theme"
         omarchy theme install https://github.com/Pierre-Aoki/omarchy-netrunner-theme
