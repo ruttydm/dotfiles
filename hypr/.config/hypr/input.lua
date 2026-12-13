@@ -76,8 +76,8 @@
 -- ---------------------------------------------------------------------------
 
 -- Three-finger gestures. Left/right stay Omarchy's workspace switch.
--- Up opens the workspace overview (Mission Control), down drops the AI console
--- in from the top, where it slides from. The Omarchy menu is Super+Space only.
+-- Up toggles the workspace overview (Mission Control). Down closes the
+-- overview when it is open, otherwise drops the AI console in from the top. The Omarchy menu is Super+Space only.
 -- Hyprland rejects a second gesture on the same fingers and direction, so
 -- Omarchy's up (console) and down (menu) are unset first.
 hl.gesture({ fingers = 3, direction = "up", action = "unset" })
@@ -89,7 +89,27 @@ hl.gesture({
     hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
   end,
 })
-hl.gesture({ fingers = 3, direction = "down", action = "special", workspace_name = "qconsole" })
+-- Down closes the overview while it is open, and only otherwise toggles the
+-- console. The overview's layer events keep track of it however it closes
+-- (swipe, Esc, click); asking hyprctl from inside a gesture could deadlock.
+local overview_open = false
+hl.on("layer.opened", function(layer)
+  if layer.namespace == "quickshell:overview" then overview_open = true end
+end)
+hl.on("layer.closed", function(layer)
+  if layer.namespace == "quickshell:overview" then overview_open = false end
+end)
+hl.gesture({
+  fingers = 3,
+  direction = "down",
+  action = function()
+    if overview_open then
+      hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
+    else
+      hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))
+    end
+  end,
+})
 
 -- MX Master 3S for Mac only. Keep stock DPI and Hyprland sensitivity;
 -- flat accel is what stops flicks from flying. Do not set global
