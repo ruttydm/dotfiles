@@ -202,6 +202,7 @@ install_omarchy_extra_plugins() {
   fi
   ensure_omarchy_overview
   ensure_glm_usage_collector
+  ensure_agy_usage_keyring
 }
 
 # Mission Control overlay. This Omarchy refuses the published manifest because
@@ -255,6 +256,22 @@ ensure_glm_usage_collector() {
   if [[ -x "$bin" ]]; then
     "$bin" update zai || echo "GLM quota refresh failed; the timer will retry." >&2
   fi
+}
+
+# agy 1.5 keeps its sign-in under keyring username "antigravity-unified", but
+# Omarchy 4.6's usage collector (omarchy-agent-usage-agy) only looks up
+# "antigravity", so the Agents panel shows no Antigravity usage. Store a copy
+# under the old name. The collector then asks `agy -p /usage`, which uses agy's
+# own, refreshed sign-in; the copy only says that one exists. Drop this once
+# Omarchy reads the new name.
+ensure_agy_usage_keyring() {
+  need_cmd secret-tool || return 0
+  secret-tool lookup service gemini username antigravity >/dev/null 2>&1 && return 0
+  secret-tool lookup service gemini username antigravity-unified >/dev/null 2>&1 || return 0
+  echo "Pointing Omarchy's Antigravity usage at agy's sign-in"
+  secret-tool lookup service gemini username antigravity-unified |
+    secret-tool store --label="Password for 'antigravity' on 'gemini' (copy of antigravity-unified for omarchy usage)" \
+      service gemini username antigravity
 }
 
 # tb and tb-bridge talk to the Thunderbird add-on on localhost. The token stays
