@@ -26,25 +26,32 @@
           "id": "ruttydm.rfinance"
         }
       ],
+      "centerBegin": [
+        {
+          "id": "omarchy.indicators"
+        }
+      ],
       "center": [
         {
           "id": "ruttydm.clock",
-          "format": "dddd HH:mm:ss",
+          "format": "ddd HH:mm:ss",
           "formatAlt": "d MMMM 'W'ww yyyy",
-          "verticalFormat": "HH\n—\nmm\n—\nss",
+          "verticalFormat": "HH\n\u2014\nmm\n\u2014\nss",
           "compareTimezone": "Europe/Brussels",
           "compareLabel": "BRU"
+        }
+      ],
+      "centerEnd": [
+        {
+          "id": "omarchy.weather"
+        },
+        {
+          "id": "ruttydm.appearance"
         }
       ],
       "right": [
         {
           "id": "omarchy.tray"
-        },
-        {
-          "id": "omarchy.keyboard-layout"
-        },
-        {
-          "id": "huacnlee.which-key"
         },
         {
           "id": "omarchy.agents",
@@ -73,7 +80,13 @@
           }
         },
         {
-          "id": "omarchy.tailscale"
+          "id": "omarchy.audio"
+        },
+        {
+          "id": "omarchy.mv7plus"
+        },
+        {
+          "id": "omarchy.camera"
         },
         {
           "id": "omarchy.bluetooth"
@@ -82,7 +95,7 @@
           "id": "omarchy.network"
         },
         {
-          "id": "omarchy.audio"
+          "id": "omarchy.tailscale"
         },
         {
           "id": "omarchy.monitor"
@@ -90,50 +103,19 @@
         {
           "id": "omarchy.power",
           "showPercentage": true
-        }
-      ],
-      "centerBegin": [
-        {
-          "id": "omarchy.indicators"
-        }
-      ],
-      "centerEnd": [
-        {
-          "id": "omarchy.elsewhen",
-          "cities": [
-            {
-              "name": "Bangkok",
-              "zone": "Asia/Bangkok"
-            },
-            {
-              "name": "Los Angeles",
-              "zone": "America/Los_Angeles"
-            },
-            {
-              "name": "New York",
-              "zone": "America/New_York"
-            },
-            {
-              "name": "London",
-              "zone": "Europe/London"
-            },
-            {
-              "name": "Dubai",
-              "zone": "Asia/Dubai"
-            }
-          ]
-        },
-        {
-          "id": "ruttydm.appearance"
-        },
-        {
-          "id": "io.github.ruttydm.nimbus"
         },
         {
           "id": "omarchy.system-update"
+        },
+        {
+          "id": "omarchy.keyboard-layout"
         }
       ],
-      "tray": []
+      "tray": [
+        {
+          "id": "superwhisper.panel"
+        }
+      ]
     }
   },
   "plugins": [
