@@ -579,6 +579,13 @@ install_ginger() {
   if [[ "$(git config --global init.defaultBranch || true)" != main ]]; then
     git config --global init.defaultBranch main
   fi
+  # T3 Code app on a laptop that is not a dev box: link it to every box's T3 so
+  # their sessions show here, and renew the 30-day links weekly.
+  if need_cmd t3 && [[ ! -f "$HOME/.config/ginger-dev/box" && -f "$HOME/.config/systemd/user/ginger-t3-link.timer" ]]; then
+    "$HOME/.local/bin/ginger-t3-link" || echo "Some T3 boxes were not linked (offline?); the weekly timer retries." >&2
+    systemctl --user daemon-reload
+    systemctl --user enable --now ginger-t3-link.timer
+  fi
   if [[ -f "$HOME/.config/systemd/user/ginger-ntfy-desktop.service" ]]; then
     echo "Enabling desktop notifications for high-priority ntfy pushes"
     systemctl --user daemon-reload
