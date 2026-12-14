@@ -75,13 +75,41 @@
 -- 4.6 template, kept verbatim so a diff against it stays readable.
 -- ---------------------------------------------------------------------------
 
--- Three-finger gestures. Left/right stay Omarchy's workspace switch.
--- Up toggles the workspace overview (Mission Control). Down closes the
--- overview when it is open, otherwise drops the AI console in from the top. The Omarchy menu is Super+Space only.
+-- Three-finger gestures. Left/right drag the workspaces along under the
+-- fingers, like macOS Spaces. Up toggles the workspace overview (Mission
+-- Control). Down closes the overview when it is open, otherwise drops the AI
+-- console in from the top. The Omarchy menu is Super+Space only.
 -- Hyprland rejects a second gesture on the same fingers and direction, so
--- Omarchy's up (console) and down (menu) are unset first.
+-- Omarchy's four three-finger gestures are unset first.
+hl.gesture({ fingers = 3, direction = "left", action = "unset" })
+hl.gesture({ fingers = 3, direction = "right", action = "unset" })
 hl.gesture({ fingers = 3, direction = "up", action = "unset" })
 hl.gesture({ fingers = 3, direction = "down", action = "unset" })
+
+-- Omarchy 4.6 jumps when the swipe ends and turns the workspace animation off.
+-- Bring back the swipe that follows the fingers, and the slide it finishes
+-- with (Super+1..9 and Super+Tab slide too). Only existing workspaces, as
+-- before 4.6: a swipe past the last one does nothing.
+-- Tuned to feel like macOS Spaces: the desktop stays under the fingers, a
+-- flick commits however short it is (momentum), a slow drag must pass the
+-- halfway point or it springs back, and the rest glides out in about 0.4 s on
+-- a decelerating curve with no overshoot (close to Apple's spring).
+-- Swipe too long or short for one space? Change workspace_swipe_distance
+-- (touchpad units per workspace, Hyprland's default is 300).
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+hl.config({
+  gestures = {
+    workspace_swipe_invert = false,
+    workspace_swipe_create_new = false,
+    workspace_swipe_distance = 300,
+    workspace_swipe_cancel_ratio = 0.5,
+    workspace_swipe_min_speed_to_force = 5,
+    workspace_swipe_direction_lock = true,
+    workspace_swipe_direction_lock_threshold = 10,
+  },
+})
+hl.curve("macSpaces", { type = "bezier", points = { { 0.22, 1 }, { 0.36, 1 } } })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "macSpaces", style = "slide" })
 hl.gesture({
   fingers = 3,
   direction = "up",
