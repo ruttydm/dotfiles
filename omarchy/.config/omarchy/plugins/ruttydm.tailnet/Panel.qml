@@ -7,12 +7,12 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// CPU and memory for this machine on the bar, then the name of each fleet box
-// (servers and ginger-dev boxes) in the bar's text colour, marked by its state: a
-// red dot in front when it is offline or past a disk, swap or memory limit, bold
-// while T3 agents work there, plain when quiet, and an accent pause mark when an
-// agent waits for you. The
-// tooltip and the dropdown say why, with counts, for every device on the tailnet.
+// On the bar, the name of each fleet box (servers and ginger-dev boxes) in the
+// bar's text colour, with one small mark after it: a red dot when it is offline
+// or past a disk, swap or memory limit, an accent pause mark when an agent waits
+// for you, and a play mark (bold name) while T3 agents work there. This
+// machine's CPU and memory are in the tooltip and the dropdown. Both say why,
+// with counts, for every device on the tailnet.
 //
 // Kept light on purpose, and it never sends a notification: trouble is only a
 // colour on the bar. What runs while the dropdown is closed:
@@ -62,7 +62,7 @@ Panel {
   readonly property var flatDevices: Model.flat(groups)
   readonly property int onlineCount: Model.onlineCount(live)
   readonly property string troubleText: Model.problemSummary(live, now)
-  readonly property var segments: Model.barSegments(localCpu, localMem, live)
+  readonly property var segments: Model.barSegments(live)
 
   property int cursorIndex: 0
   property bool cursorActive: false
@@ -89,18 +89,12 @@ Panel {
     return "#" + h(c.r) + h(c.g) + h(c.b)
   }
 
-  // Bar text. Over a transparent bar the theme's urgent red and a darkened "dim" vanish into a
-  // bright wallpaper, while the bar's own foreground follows it and stays legible. So every name
-  // is in the bar's foreground: quiet is plain, working is bold, and a problem is a red dot in
-  // front of the name (see segmentText), never the name itself in red.
+  // Bar text. Over a transparent bar the theme's colours can vanish into a bright wallpaper, while
+  // the bar's own foreground follows it, so names always use it; only the small marks are coloured.
   function roleColor(role) {
+    if (role === "urgent") return root.urgent
     if (role === "accent") return root.accent
     return root.barForeground
-  }
-
-  function segmentText(segment) {
-    if (segment.role !== "urgent") return segment.text
-    return "<font color=\"" + root.hex(root.urgent) + "\">●</font>" + segment.text
   }
 
   function openT3(device) {
@@ -372,10 +366,8 @@ Panel {
         model: root.segments
         Text {
           required property var modelData
-          // Names come from Tailscale and boxes.toml (letters, digits, dashes); only urgent ones
-          // get markup, for the red dot.
-          textFormat: modelData.role === "urgent" ? Text.StyledText : Text.PlainText
-          text: root.segmentText(modelData)
+          textFormat: Text.PlainText
+          text: modelData.text
           color: root.roleColor(modelData.role)
           font.family: button.fontFamily
           font.pixelSize: button.fontSize
@@ -399,6 +391,14 @@ Panel {
         root.toggle()
       }
     }
+  }
+
+  // `omarchy-shell ruttydm.tailnet.bar toggle`, for a keybinding.
+  IpcHandler {
+    target: "ruttydm.tailnet.bar"
+    function open(): void { if (!root.opened) root.toggle() }
+    function close(): void { root.close() }
+    function toggle(): void { root.toggle() }
   }
 
   KeyboardPanel {

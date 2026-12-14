@@ -335,21 +335,22 @@ function pills(devices) {
   return out
 }
 
-// The bar label as coloured runs: [{ text, role }] with role fg | dim | bold | accent | urgent.
-// The local CPU and memory come first, unchanged. Then each box is only its name, and the colour is
-// the state: urgent when it has a problem (drawn as a red dot before the name, see Panel.qml), bold
-// while agents work there, dim when quiet or unknown (drawn plain).
-// A single accent pause mark follows a box with an agent waiting for you. Reasons, counts and
-// failing PRs are in the tooltip and the dropdown, so the bar stays a few characters per box.
-function barSegments(cpu, mem, devices) {
-  var out = [{ text: barText(cpu, mem), role: "fg" }]
+// The bar label as runs: [{ text, role }] with role name | bold | mark | accent | urgent.
+// Only the fleet boxes, each its name in the bar's text colour, with at most one mark after it:
+// a red dot when it has a problem, an accent pause mark when an agent waits for you, a small
+// play mark (and a bold name) while agents work there. Marks go after the name, so names never
+// shift. This machine's CPU and memory live in the tooltip and the dropdown, not on the bar.
+function barSegments(devices) {
+  var out = []
   var list = pills(devices || [])
   for (var i = 0; i < list.length; i++) {
     var p = list[i]
-    out.push({ text: i === 0 ? "  " : " ", role: "fg" })
-    var role = p.problems.length > 0 ? "urgent" : (p.working + p.waiting > 0 ? "bold" : "dim")
-    out.push({ text: p.name, role: role })
-    if (p.waiting > 0) out.push({ text: WAIT_ICON, role: "accent" })
+    if (i > 0) out.push({ text: " ", role: "name" })
+    var working = p.working + p.waiting > 0
+    out.push({ text: p.name, role: working ? "bold" : "name" })
+    if (p.problems.length > 0) out.push({ text: "\u25cf", role: "urgent" })
+    else if (p.waiting > 0) out.push({ text: WAIT_ICON, role: "accent" })
+    else if (p.working > 0) out.push({ text: "\u25B8", role: "mark" })
   }
   return out
 }
@@ -587,7 +588,8 @@ function withPolls(devices, polls, updated) {
       }
       c.alert = p.shown ? p.reasons.slice() : []
     } else if (isFleet(d) && statsUrl(d)) {
-      c.alert = []
+      // Not polled yet (just after a restart): Tailscale already knows when a box is offline.
+      c.alert = d.online ? [] : rawProblems(d)
     }
     out.push(c)
   }
