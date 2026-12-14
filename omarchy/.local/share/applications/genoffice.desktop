@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=GenOffice
+Comment=Open-source office suite with built-in AI agents
+Exec=genoffice-app %U
+Icon=genoffice
+Type=Application
+Categories=Office;WordProcessor;Spreadsheet;Presentation;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;text/markdown;application/pdf;
+StartupWMClass=genoffice
+Terminal=false

@@ -532,6 +532,61 @@ install_timezone_autoupdate() {
 # Vivaldi on the MacBook. Arch's own recipe builds it for aarch64 from Vivaldi's
 # official build, pinned by sha512, but Arch Linux ARM does not ship the package,
 # so build it here. A re-run rebuilds only when Arch's recipe has a newer version.
+# GenOffice: an open-source office suite with a CLI and MCP server that agents use to edit real
+# .docx/.xlsx/.pptx files. genoffice-bin repackages the official release deb, which is x86_64
+# only for now. Upstream merged arm64 Linux packaging (genoffice#2474) but has not shipped it, so
+# on aarch64 build it from source until it does (README: GenOffice).
+install_genoffice() {
+  if [[ "$arch" == x86_64 ]]; then
+    if ! pacman -Q genoffice-bin >/dev/null 2>&1; then
+      echo "Installing GenOffice from the AUR (genoffice-bin)"
+      yay -S --needed --noconfirm genoffice-bin
+    fi
+  elif [[ ! -x "$HOME/.local/opt/GenOffice/genoffice" ]]; then
+    echo "Skipping GenOffice: no official $arch build yet. README: GenOffice has the source build."
+    return 0
+  fi
+  ensure_genoffice_glm
+}
+
+# GLM in GenOffice through the Z.ai coding-plan endpoint, the one omp uses (the general
+# api.z.ai/api/paas endpoint has no balance on this key). The settings name the ZAI_API_KEY
+# variable instead of holding the key; genoffice-app loads it from the ginger creds bundle.
+# Written only when GenOffice has no AI settings yet, so choices made in the app stay.
+ensure_genoffice_glm() {
+  local f="$HOME/.config/GenOffice/ai-settings.json"
+  [[ -f "$f" || ! -r "$HOME/.config/ginger/creds/zai.env" ]] && return 0
+  mkdir -p "$(dirname "$f")"
+  (umask 077; cat >"$f" <<'JSON'
+{
+  "provider": "custom",
+  "providers": {
+    "custom": {
+      "apiKey": "",
+      "model": "glm-5.3",
+      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+      "profile": { "api": "openai-compatible", "apiKeyEnv": "ZAI_API_KEY" }
+    }
+  },
+  "customEndpoint": "zai-coding",
+  "customEndpoints": [
+    {
+      "id": "zai-coding",
+      "name": "Z.ai GLM (coding plan)",
+      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+      "apiKey": "",
+      "model": "glm-5.3",
+      "models": ["glm-5.3", "glm-5.3-flash"],
+      "api": "openai-compatible",
+      "apiKeyEnv": "ZAI_API_KEY"
+    }
+  ]
+}
+JSON
+  )
+  echo "GenOffice uses GLM 5.3 through Z.ai"
+}
+
 install_vivaldi() {
   local src="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/vivaldi-pkgbuild" want have
   if [[ -d "$src/.git" ]]; then
@@ -644,6 +699,7 @@ case "$os" in
     enable_rclone_mounts
     install_omarchy_control
     install_icloud_apps
+    install_genoffice || echo "GenOffice install failed." >&2
     install_timezone_autoupdate
     ensure_bash_aliases
     if [[ "$profile" == thinkpad && -x "$HOME/.local/bin/cua-setup" ]]; then

@@ -69,6 +69,27 @@ Omarchy Control and iCloud for Omarchy (Notes, Photos, Find My, Reminders) are i
 
 The repository contains configuration only. Runtime state, logs, sockets, credentials, session data, and machine-local backups are not included. `install.sh` is what installs the extra Arch/Homebrew packages a new machine needs.
 
+## GenOffice
+
+[GenOffice](https://github.com/genspark-ai/genoffice) is the office suite for documents that agents write: its `genoffice` CLI and MCP server let Claude Code or Codex create and edit real .docx, .xlsx and .pptx files. On x86_64, `install.sh` installs `genoffice-bin` from the AUR, which repackages the official release.
+
+The AI is GLM 5.3 through Z.ai's coding-plan endpoint (`api.z.ai/api/coding/paas/v4`), the one omp uses. `install.sh` writes `~/.config/GenOffice/ai-settings.json` when it is missing; the file names the `ZAI_API_KEY` variable instead of holding the key. `genoffice-app` (the launcher entry) loads that from `~/.config/ginger/creds/zai.env` before starting GenOffice, so start it from the launcher, not by running `/opt/GenOffice/genoffice` directly.
+
+There is no official arm64 Linux build yet (upstream merged the packaging in genoffice#2474 but has not released it), so on the MacBook build it from source until the next release ships one. It takes about 10 minutes and needs `rust` from Arch:
+
+```sh
+git clone --depth 1 --branch v<version> https://github.com/genspark-ai/genoffice.git ~/Projects/genoffice
+cd ~/Projects/genoffice && npm ci
+(cd apps/sheets/native/xlsx-engine && cargo build --release --bin xlsx-sidecar)
+npm run notices && npm run build:all
+cd apps/shell && npx electron-vite build && GENOFFICE_LINUX_ARM64=1 npx electron-builder --linux dir --arm64
+rm -rf ~/.local/opt/GenOffice && cp -a release/linux-arm64-unpacked ~/.local/opt/GenOffice
+ln -sf ~/.local/opt/GenOffice/resources/cli/genoffice ~/.local/bin/genoffice
+for s in 16 32 48 64 128 256 512; do install -Dm644 build/icons/${s}x${s}.png ~/.local/share/icons/hicolor/${s}x${s}/apps/genoffice.png; done
+```
+
+Then run `install.sh` (or stow `omarchy`) for the launcher entry and the GLM settings.
+
 ## Ginger dev boxes
 
 The `ginger` package (Linux only) is for working on Ginger's dev boxes from this laptop. Agent sessions and projects live on rz and pi; this machine is the screen.
