@@ -13,13 +13,15 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 loc_file="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/settings/weather.json"
 
-raw="$(curl -fsS --max-time 8 -A 'omarchy-weather-here' 'https://wttr.in/?format=%l' 2>/dev/null || true)"
-raw="${raw//$'\n'/}"
-if [[ ! "$raw" =~ ^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$ ]]; then
+# wttr.in's `%l` used to answer coordinates for an IP lookup and now answers a place name, so
+# read them from its JSON report (nearest_area), which still carries both.
+report="$(curl -fsS --max-time 8 -A 'omarchy-weather-here' 'https://wttr.in/?format=j1' 2>/dev/null || true)"
+lat="$(jq -r '.nearest_area[0].latitude // empty' <<<"$report" 2>/dev/null || true)"
+lon="$(jq -r '.nearest_area[0].longitude // empty' <<<"$report" 2>/dev/null || true)"
+coord='^-?[0-9]+(\.[0-9]+)?$'
+if [[ ! "$lat" =~ $coord || ! "$lon" =~ $coord ]]; then
   exit 0
 fi
-lat="${raw%,*}"
-lon="${raw#*,}"
 
 geo="$(curl -fsS --max-time 8 \
   -A 'omarchy-weather-here/1.0 (personal status bar)' \
