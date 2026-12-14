@@ -73,7 +73,7 @@ The repository contains configuration only. Runtime state, logs, sockets, creden
 
 [GenOffice](https://github.com/genspark-ai/genoffice) is the office suite for documents that agents write: its `genoffice` CLI and MCP server let Claude Code or Codex create and edit real .docx, .xlsx and .pptx files. On x86_64, `install.sh` installs `genoffice-bin` from the AUR, which repackages the official release.
 
-The AI is GLM 5.3 through Z.ai's coding-plan endpoint (`api.z.ai/api/coding/paas/v4`), the one omp uses. `install.sh` writes `~/.config/GenOffice/ai-settings.json` when it is missing; the file names the `ZAI_API_KEY` variable instead of holding the key. `genoffice-app` (the launcher entry) loads that from `~/.config/ginger/creds/zai.env` before starting GenOffice, so start it from the launcher, not by running `/opt/GenOffice/genoffice` directly.
+The AI is GLM 5.4 through Z.ai's coding-plan endpoint (`api.z.ai/api/coding/paas/v4`), the one omp uses. `install.sh` writes `~/.config/GenOffice/ai-settings.json` when it is missing; the file names the `ZAI_API_KEY` variable instead of holding the key. `genoffice-app` (the launcher entry) loads that from `~/.config/ginger/creds/zai.env` before starting GenOffice, so start it from the launcher, not by running `/opt/GenOffice/genoffice` directly.
 
 There is no official arm64 Linux build yet (upstream merged the packaging in genoffice#2474 but has not released it), so on the MacBook build it from source until the next release ships one. It takes about 10 minutes and needs `rust` from Arch:
 

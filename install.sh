@@ -563,7 +563,7 @@ ensure_genoffice_glm() {
   "providers": {
     "custom": {
       "apiKey": "",
-      "model": "glm-5.3",
+      "model": "glm-5.4",
       "baseUrl": "https://api.z.ai/api/coding/paas/v4",
       "profile": { "api": "openai-compatible", "apiKeyEnv": "ZAI_API_KEY" }
     }
@@ -575,8 +575,8 @@ ensure_genoffice_glm() {
       "name": "Z.ai GLM (coding plan)",
       "baseUrl": "https://api.z.ai/api/coding/paas/v4",
       "apiKey": "",
-      "model": "glm-5.3",
-      "models": ["glm-5.3", "glm-5.3-flash"],
+      "model": "glm-5.4",
+      "models": ["glm-5.4", "glm-5.3", "glm-5.3-flash"],
       "api": "openai-compatible",
       "apiKeyEnv": "ZAI_API_KEY"
     }
@@ -584,7 +584,7 @@ ensure_genoffice_glm() {
 }
 JSON
   )
-  echo "GenOffice uses GLM 5.3 through Z.ai"
+  echo "GenOffice uses GLM 5.4 through Z.ai"
 }
 
 install_vivaldi() {
