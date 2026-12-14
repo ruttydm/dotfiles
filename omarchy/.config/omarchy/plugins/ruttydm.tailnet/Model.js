@@ -337,7 +337,8 @@ function pills(devices) {
 
 // The bar label as coloured runs: [{ text, role }] with role fg | dim | bold | accent | urgent.
 // The local CPU and memory come first, unchanged. Then each box is only its name, and the colour is
-// the state: urgent when it has a problem, bold while agents work there, dim when quiet or unknown.
+// the state: urgent when it has a problem (drawn as a red dot before the name, see Panel.qml), bold
+// while agents work there, dim when quiet or unknown (drawn plain).
 // A single accent pause mark follows a box with an agent waiting for you. Reasons, counts and
 // failing PRs are in the tooltip and the dropdown, so the bar stays a few characters per box.
 function barSegments(cpu, mem, devices) {

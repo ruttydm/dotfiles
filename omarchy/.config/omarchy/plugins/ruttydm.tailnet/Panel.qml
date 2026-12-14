@@ -8,9 +8,10 @@ import qs.Ui
 import "Model.js" as Model
 
 // CPU and memory for this machine on the bar, then the name of each fleet box
-// (servers and ginger-dev boxes) coloured by its state: urgent when it is
-// offline or past a disk, swap or memory limit, bold while T3 agents work there,
-// dim when quiet, and an accent pause mark when an agent waits for you. The
+// (servers and ginger-dev boxes) in the bar's text colour, marked by its state: a
+// red dot in front when it is offline or past a disk, swap or memory limit, bold
+// while T3 agents work there, plain when quiet, and an accent pause mark when an
+// agent waits for you. The
 // tooltip and the dropdown say why, with counts, for every device on the tailnet.
 //
 // Kept light on purpose, and it never sends a notification: trouble is only a
@@ -88,11 +89,18 @@ Panel {
     return "#" + h(c.r) + h(c.g) + h(c.b)
   }
 
+  // Bar text. Over a transparent bar the theme's urgent red and a darkened "dim" vanish into a
+  // bright wallpaper, while the bar's own foreground follows it and stays legible. So every name
+  // is in the bar's foreground: quiet is plain, working is bold, and a problem is a red dot in
+  // front of the name (see segmentText), never the name itself in red.
   function roleColor(role) {
-    if (role === "urgent") return root.urgent
     if (role === "accent") return root.accent
-    if (role === "dim") return root.dim
     return root.barForeground
+  }
+
+  function segmentText(segment) {
+    if (segment.role !== "urgent") return segment.text
+    return "<font color=\"" + root.hex(root.urgent) + "\">●</font>" + segment.text
   }
 
   function openT3(device) {
@@ -364,8 +372,10 @@ Panel {
         model: root.segments
         Text {
           required property var modelData
-          textFormat: Text.PlainText
-          text: modelData.text
+          // Names come from Tailscale and boxes.toml (letters, digits, dashes); only urgent ones
+          // get markup, for the red dot.
+          textFormat: modelData.role === "urgent" ? Text.StyledText : Text.PlainText
+          text: root.segmentText(modelData)
           color: root.roleColor(modelData.role)
           font.family: button.fontFamily
           font.pixelSize: button.fontSize
