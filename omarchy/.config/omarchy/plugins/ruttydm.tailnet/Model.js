@@ -591,6 +591,12 @@ function withPolls(devices, polls, updated) {
       // Not polled yet (just after a restart): Tailscale already knows when a box is offline.
       c.alert = d.online ? [] : rawProblems(d)
     }
+    // Tailscale saying a box is offline is enough; the chip's own polls only add other problems.
+    if (!d.online && !d.self && isFleet(d)) {
+      c.online = false
+      c.stats = null
+      c.alert = rawProblems(d)
+    }
     out.push(c)
   }
   return out
