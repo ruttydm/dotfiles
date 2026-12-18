@@ -127,17 +127,26 @@ end)
 hl.on("layer.closed", function(layer)
   if layer.namespace == "quickshell:overview" then overview_open = false end
 end)
+local function swipe_down()
+  if overview_open then
+    hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
+  else
+    hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))
+  end
+end
 hl.gesture({
   fingers = 3,
   direction = "down",
-  action = function()
-    if overview_open then
-      hl.exec_cmd("omarchy-shell shell hide omarchy-overview")
-    else
-      hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))
-    end
-  end,
+  action = swipe_down,
 })
+
+-- Keyboard alternatives to the three-finger swipes (macOS-style Ctrl+arrows).
+o.bind("CTRL + UP", "Overview (swipe up)", function()
+  hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+end)
+o.bind("CTRL + DOWN", "Close overview or toggle console (swipe down)", swipe_down)
+o.bind("CTRL + LEFT", "Previous workspace (swipe right)", hl.dsp.focus({ workspace = "m-1" }))
+o.bind("CTRL + RIGHT", "Next workspace (swipe left)", hl.dsp.focus({ workspace = "m+1" }))
 
 -- MX Master 3S for Mac only. Keep stock DPI and Hyprland sensitivity;
 -- flat accel is what stops flicks from flying. Do not set global
