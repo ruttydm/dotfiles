@@ -35,11 +35,16 @@ if [[ "$(id -u)" -eq 0 ]]; then
   fi
   weather_uid="$(id -u "$weather_user" 2>/dev/null || true)"
   weather_runtime="/run/user/${weather_uid}"
-  if [[ -n "$weather_user" && "$weather_user" != root && -n "$weather_uid" && -d "$weather_runtime" ]]; then
+  # NetworkManager's PATH has no ~/.local/bin, so name the user's copy by its full path.
+  weather_home="$(getent passwd "$weather_user" 2>/dev/null | cut -d: -f6)"
+  weather_bin="${weather_home}/.local/bin/omarchy-weather-here"
+  if [[ -n "$weather_user" && "$weather_user" != root && -n "$weather_uid" && -d "$weather_runtime" && -x "$weather_bin" ]]; then
     runuser -u "$weather_user" -- env \
+      HOME="$weather_home" \
+      PATH="${weather_home}/.local/bin:/usr/local/bin:/usr/bin:/bin" \
       XDG_RUNTIME_DIR="$weather_runtime" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=${weather_runtime}/bus" \
-      omarchy-weather-here || true
+      "$weather_bin" || true
   fi
 elif command -v omarchy-weather-here >/dev/null 2>&1; then
   omarchy-weather-here || true

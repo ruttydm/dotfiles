@@ -36,14 +36,6 @@ finally:
 PY
 }
 
-tailscale_ssh_hostkeys() {
-  tailscale status --json | python3 -c 'import json,sys
-d=json.load(sys.stdin)
-hi=(d.get("Self") or {}).get("Hostinfo") or {}
-keys=hi.get("sshHostKeys") or []
-sys.exit(0 if keys else 1)'
-}
-
 if ! need_cmd tailscale; then
   echo "tailscale is not installed. On Omarchy: omarchy install service tailscale" >&2
   exit 1
@@ -69,10 +61,14 @@ if need_cmd ufw; then
   as_root ufw reload >/dev/null
 fi
 
-if tailscale_ssh_hostkeys; then
+# Tailscale SSH answers inside tailscaled. It does not always publish
+# sshHostKeys in Hostinfo, and a connection to this machine's own tailnet IP
+# skips it, so neither is a sign it is off. Trust the pref; fall back to
+# OpenSSH only when Tailscale refuses to turn SSH on.
+if [[ "$(tailscale debug prefs 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("RunSSH"))' 2>/dev/null)" == True ]]; then
   mode=tailscale
 else
-  echo "Tailscale SSH pref is on, but this node is not advertising host keys."
+  echo "Tailscale would not turn SSH on."
   echo "Starting OpenSSH on the Tailscale addresses only..."
   # Tailscale SSH intercepts :22 on the tailnet IP even when it is not
   # serving, which turns remote OpenSSH into a browser check URL.
@@ -92,6 +88,14 @@ CONF
   as_root systemctl reload sshd.service 2>/dev/null || as_root systemctl restart sshd.service
   sleep 1
   mode=openssh
+fi
+
+if [[ $mode == tailscale ]]; then
+  echo "Tailscale SSH is on."
+  echo "From another Tailscale device:"
+  echo "  ssh ${user}@${dns}"
+  echo "  ssh ${user}@${ip4}"
+  exit 0
 fi
 
 banner=$(ssh_banner "$ip4" || true)

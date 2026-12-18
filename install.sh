@@ -7,15 +7,59 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$root"
 
 os="$(uname -s)"
+arch="$(uname -m)"
+
+# Which laptop this is. ThinkPad-only packages (dock monitor layout, Intel SOF
+# audio, logiops, Cua) are linked only on "thinkpad". Override with
+# DOTFILES_PROFILE=thinkpad|apple|generic ./install.sh
+detect_profile() {
+  local model=""
+  if [[ -r /proc/device-tree/model ]]; then
+    model="$(tr -d '\0' </proc/device-tree/model)"
+  elif [[ -r /sys/class/dmi/id/product_version ]]; then
+    model="$(cat /sys/class/dmi/id/product_version /sys/class/dmi/id/product_family 2>/dev/null || true)"
+  fi
+  case "$model" in
+    *Apple*) echo apple ;;
+    *ThinkPad*) echo thinkpad ;;
+    *) echo generic ;;
+  esac
+}
+profile="${DOTFILES_PROFILE:-}"
+if [[ "$os" == Linux && -z "$profile" ]]; then
+  profile="$(detect_profile)"
+fi
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1
+}
+
+# A fresh Omarchy install writes its own copy of some files this repo manages
+# (hypr/input.lua, ghostty/config, ...). A copy that is still byte-for-byte
+# Omarchy's template holds nothing of yours, so it is moved aside as
+# <file>.omarchy-default and the link can go in. A file you changed is left
+# alone and Stow stops on it, as before.
+move_aside_omarchy_templates() {
+  local pkg="$1" src rel dest template
+  local templates="${OMARCHY_PATH:-/usr/share/omarchy}/config"
+  [[ -d "$templates" ]] || return 0
+  while IFS= read -r -d '' src; do
+    rel="${src#"$root/$pkg/"}"
+    [[ "$rel" == .config/* ]] || continue
+    dest="$HOME/$rel"
+    template="$templates/${rel#.config/}"
+    if [[ -f "$dest" && ! -L "$dest" && -f "$template" ]] && cmp -s "$dest" "$template"; then
+      echo "Moving Omarchy's untouched $dest aside to ${dest}.omarchy-default"
+      mv "$dest" "${dest}.omarchy-default"
+    fi
+  done < <(find "$root/$pkg" -type f -print0)
 }
 
 stow_packages() {
   local pkg status=0
   for pkg in "$@"; do
     echo "Linking $pkg"
+    [[ "$os" == Linux ]] && move_aside_omarchy_templates "$pkg"
     if stow --restow --target="$HOME" "$pkg"; then
       continue
     fi
@@ -26,7 +70,10 @@ stow_packages() {
 }
 
 install_linux_packages() {
-  local pkgs=(stow pipewire-zeroconf ghostty cmake ninja gcc pkgconf patch python binutils rclone) missing=() pkg
+  # The compiler toolchain that used to be here built the Cua Hyprland plugin;
+  # that is an Omarchy package now (cua/README.md).
+  # npm: the Thunderbird AI Bridge CLI. python-yaml: RFinance (ginger-hq).
+  local pkgs=(stow pipewire-zeroconf ghostty jq python python-yaml npm rclone) missing=() pkg
   for pkg in "${pkgs[@]}"; do
     if ! pacman -Q "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
@@ -85,6 +132,10 @@ install_pinned_script() {
 
 install_omarchy_control() {
   if pacman -Q omarchy-control >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ "$arch" != x86_64 ]]; then
+    echo "Skipping Omarchy Control: upstream only builds it for x86_64, this is $arch."
     return 0
   fi
   echo "Installing Omarchy Control"
@@ -151,6 +202,7 @@ install_omarchy_extra_plugins() {
   fi
   ensure_omarchy_overview
   ensure_glm_usage_collector
+  ensure_agy_usage_keyring
 }
 
 # Mission Control overlay. This Omarchy refuses the published manifest because
@@ -204,6 +256,22 @@ ensure_glm_usage_collector() {
   if [[ -x "$bin" ]]; then
     "$bin" update zai || echo "GLM quota refresh failed; the timer will retry." >&2
   fi
+}
+
+# agy 1.5 keeps its sign-in under keyring username "antigravity-unified", but
+# Omarchy 4.6's usage collector (omarchy-agent-usage-agy) only looks up
+# "antigravity", so the Agents panel shows no Antigravity usage. Store a copy
+# under the old name. The collector then asks `agy -p /usage`, which uses agy's
+# own, refreshed sign-in; the copy only says that one exists. Drop this once
+# Omarchy reads the new name.
+ensure_agy_usage_keyring() {
+  need_cmd secret-tool || return 0
+  secret-tool lookup service gemini username antigravity >/dev/null 2>&1 && return 0
+  secret-tool lookup service gemini username antigravity-unified >/dev/null 2>&1 || return 0
+  echo "Pointing Omarchy's Antigravity usage at agy's sign-in"
+  secret-tool lookup service gemini username antigravity-unified |
+    secret-tool store --label="Password for 'antigravity' on 'gemini' (copy of antigravity-unified for omarchy usage)" \
+      service gemini username antigravity
 }
 
 # tb and tb-bridge talk to the Thunderbird add-on on localhost. The token stays
@@ -461,6 +529,84 @@ install_timezone_autoupdate() {
   fi
 }
 
+# Vivaldi on the MacBook. Arch's own recipe builds it for aarch64 from Vivaldi's
+# official build, pinned by sha512, but Arch Linux ARM does not ship the package,
+# so build it here. A re-run rebuilds only when Arch's recipe has a newer version.
+# GenOffice: an open-source office suite with a CLI and MCP server that agents use to edit real
+# .docx/.xlsx/.pptx files. genoffice-bin repackages the official release deb, which is x86_64
+# only for now. Upstream merged arm64 Linux packaging (genoffice#2474) but has not shipped it, so
+# on aarch64 build it from source until it does (README: GenOffice).
+install_genoffice() {
+  if [[ "$arch" == x86_64 ]]; then
+    if ! pacman -Q genoffice-bin >/dev/null 2>&1; then
+      echo "Installing GenOffice from the AUR (genoffice-bin)"
+      yay -S --needed --noconfirm genoffice-bin
+    fi
+  elif [[ ! -x "$HOME/.local/opt/GenOffice/genoffice" ]]; then
+    echo "Skipping GenOffice: no official $arch build yet. README: GenOffice has the source build."
+    return 0
+  fi
+  ensure_genoffice_glm
+}
+
+# GLM in GenOffice through the Z.ai coding-plan endpoint, the one omp uses (the general
+# api.z.ai/api/paas endpoint has no balance on this key). The settings name the ZAI_API_KEY
+# variable instead of holding the key; genoffice-app loads it from the ginger creds bundle.
+# Written only when GenOffice has no AI settings yet, so choices made in the app stay.
+ensure_genoffice_glm() {
+  local f="$HOME/.config/GenOffice/ai-settings.json"
+  [[ -f "$f" || ! -r "$HOME/.config/ginger/creds/zai.env" ]] && return 0
+  mkdir -p "$(dirname "$f")"
+  (umask 077; cat >"$f" <<'JSON'
+{
+  "provider": "custom",
+  "providers": {
+    "custom": {
+      "apiKey": "",
+      "model": "glm-5.4",
+      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+      "profile": { "api": "openai-compatible", "apiKeyEnv": "ZAI_API_KEY" }
+    }
+  },
+  "customEndpoint": "zai-coding",
+  "customEndpoints": [
+    {
+      "id": "zai-coding",
+      "name": "Z.ai GLM (coding plan)",
+      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+      "apiKey": "",
+      "model": "glm-5.4",
+      "models": ["glm-5.4", "glm-5.3", "glm-5.3-flash"],
+      "api": "openai-compatible",
+      "apiKeyEnv": "ZAI_API_KEY"
+    }
+  ]
+}
+JSON
+  )
+  echo "GenOffice uses GLM 5.4 through Z.ai"
+}
+
+install_vivaldi() {
+  local src="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/vivaldi-pkgbuild" want have
+  if [[ -d "$src/.git" ]]; then
+    git -C "$src" pull -q --ff-only || true
+  else
+    mkdir -p "$(dirname "$src")"
+    git clone -q https://gitlab.archlinux.org/archlinux/packaging/packages/vivaldi.git "$src"
+  fi
+  want="$(source "$src/PKGBUILD" >/dev/null 2>&1; echo "$pkgver-$pkgrel")"
+  have="$(pacman -Q vivaldi 2>/dev/null | awk '{print $2}' || true)"
+  if [[ "$have" != "$want" ]]; then
+    echo "Building Vivaldi $want from Arch's recipe"
+    (cd "$src" && makepkg -si --needed --noconfirm)
+  fi
+  # omarchy default browser only knows its own list; set the handler the way it
+  # does, through mimeapps.list. omarchy-launch-browser follows that file.
+  env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings set default-web-browser vivaldi-stable.desktop
+  echo "Vivaldi is the default browser"
+}
+
 # Ginger dev boxes from this laptop: shared SSH connections and mosh to rz and pi,
 # Super+Alt+R/P/T/D/M, the Ginger menu, RFinance and ntfy pushes on the desktop. README: Ginger dev boxes.
 install_ginger() {
@@ -472,6 +618,17 @@ install_ginger() {
     else
       sudo pacman -S --needed --noconfirm mosh || echo "Could not install mosh; rz falls back to ssh." >&2
     fi
+  fi
+  # ~/.ssh/config pins rz and pi by IP with ginger-dev's known_hosts, written from
+  # boxes.toml. A laptop that is not a dev box still needs that file, so clone
+  # ginger-dev (no `dev setup`) and write only the host keys.
+  local gd="$HOME/Projects/ginger-dev"
+  if [[ ! -d "$gd" ]] && need_cmd gh && gh auth status >/dev/null 2>&1; then
+    echo "Cloning ginger-dev for the box list and host keys"
+    gh repo clone ruttydm/ginger-dev "$gd" -- -q || true
+  fi
+  if [[ -x "$gd/bin/dev" ]]; then
+    "$gd/bin/dev" box trust rz >/dev/null || echo "Could not write ginger-dev known_hosts; run: $gd/bin/dev box trust rz" >&2
   fi
   # bindings.lua belongs to Omarchy and Which Key, so only a require line goes in.
   local bindings="$HOME/.config/hypr/bindings.lua" line='require("hypr.ginger")'
@@ -493,6 +650,13 @@ install_ginger() {
   fi
   if [[ "$(git config --global init.defaultBranch || true)" != main ]]; then
     git config --global init.defaultBranch main
+  fi
+  # T3 Code app on a laptop that is not a dev box: link it to every box's T3 so
+  # their sessions show here, and renew the 30-day links weekly.
+  if need_cmd t3 && [[ ! -f "$HOME/.config/ginger-dev/box" && -f "$HOME/.config/systemd/user/ginger-t3-link.timer" ]]; then
+    "$HOME/.local/bin/ginger-t3-link" || echo "Some T3 boxes were not linked (offline?); the weekly timer retries." >&2
+    systemctl --user daemon-reload
+    systemctl --user enable --now ginger-t3-link.timer
   fi
   if [[ -f "$HOME/.config/systemd/user/ginger-ntfy-desktop.service" ]]; then
     echo "Enabling desktop notifications for high-priority ntfy pushes"
@@ -520,24 +684,32 @@ case "$os" in
       echo "This install script only knows Arch/Omarchy on Linux (needs pacman)." >&2
       exit 1
     fi
-    echo "Setting up Linux packages: bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird"
+    linux_pkgs=(bash hypr pipewire ghostty-linux wallpaper tailscale omarchy rclone thunderbird)
+    # ThinkPad X1 hardware: dock monitor layout, Intel SOF speaker profile,
+    # the MX Master logid config and Cua (its Hyprland plugin is x86_64 only).
+    if [[ "$profile" == thinkpad ]]; then
+      linux_pkgs+=(hypr-tp pipewire-sof logiops cua)
+    fi
+    echo "Profile: $profile ($arch)"
+    echo "Setting up Linux packages: ${linux_pkgs[*]}"
     install_linux_packages
     prepare_thunderbird_stow
-    stow_packages bash hypr pipewire ghostty-linux wallpaper tailscale logiops cua omarchy rclone thunderbird || stow_status=$?
+    stow_packages "${linux_pkgs[@]}" || stow_status=$?
     remove_hey_basecamp
     enable_rclone_mounts
     install_omarchy_control
     install_icloud_apps
+    install_genoffice || echo "GenOffice install failed." >&2
     install_timezone_autoupdate
     ensure_bash_aliases
-    if [[ -x "$HOME/.local/bin/cua-setup" ]]; then
+    if [[ "$profile" == thinkpad && -x "$HOME/.local/bin/cua-setup" ]]; then
       cua-setup
       cua-build-hyprland || echo "Cua observation is installed; plugin build needs a matching native profile. See cua/README.md." >&2
     fi
-    if need_cmd omarchy; then
+    if [[ "$profile" == thinkpad ]] && need_cmd omarchy; then
       omarchy pkg aur add logiops || true
     fi
-    if need_cmd logid && [[ -f "$HOME/.config/logid.cfg" ]]; then
+    if [[ "$profile" == thinkpad ]] && need_cmd logid && [[ -f "$HOME/.config/logid.cfg" ]]; then
       echo "Installing MX Master 3S logid config and enabling logid"
       sudo cp "$HOME/.config/logid.cfg" /etc/logid.cfg
       sudo systemctl enable --now logid.service || true
@@ -563,9 +735,14 @@ case "$os" in
     install_ginger
     if need_cmd omarchy; then
       omarchy default terminal ghostty
-      echo "Installing Zen Browser and making it the default"
+      # Zen everywhere; the MacBook defaults to Vivaldi instead.
+      echo "Installing Zen Browser"
       omarchy install browser zen
-      omarchy default browser zen
+      if [[ "$profile" == apple ]]; then
+        install_vivaldi || echo "Vivaldi build failed; Zen stays the default." >&2
+      else
+        omarchy default browser zen
+      fi
       if [[ ! -d "$HOME/.config/omarchy/themes/netrunner" ]]; then
         echo "Installing Pierre-Aoki Netrunner theme"
         omarchy theme install https://github.com/Pierre-Aoki/omarchy-netrunner-theme
@@ -585,6 +762,11 @@ if ((stow_status == 0)); then
   echo "Done. Configs in $root are now linked into $HOME."
 else
   echo "Finished with some packages unlinked. Re-run after resolving the conflicts above." >&2
+fi
+if [[ "$os" == Linux && -x "$root/bin/omarchy-config-drift" ]]; then
+  echo
+  echo "Omarchy configs this machine is missing or has older copies of:"
+  "$root/bin/omarchy-config-drift" || true
 fi
 if [[ "$os" == Linux ]]; then
   echo "To play through the Office HomePods, pick 'Office' in the volume mixer (the stereo-pair leader, not 'Office (2)')."

@@ -7,11 +7,12 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// CPU and memory for this machine on the bar, then the name of each fleet box
-// (servers and ginger-dev boxes) coloured by its state: urgent when it is
-// offline or past a disk, swap or memory limit, bold while T3 agents work there,
-// dim when quiet, and an accent pause mark when an agent waits for you. The
-// tooltip and the dropdown say why, with counts, for every device on the tailnet.
+// On the bar, the name of each fleet box (servers and ginger-dev boxes) in the
+// bar's text colour, with one small mark after it: a red dot when it is offline
+// or past a disk, swap or memory limit, an accent pause mark when an agent waits
+// for you, and a play mark (bold name) while T3 agents work there. This
+// machine's CPU and memory are in the tooltip and the dropdown. Both say why,
+// with counts, for every device on the tailnet.
 //
 // Kept light on purpose, and it never sends a notification: trouble is only a
 // colour on the bar. What runs while the dropdown is closed:
@@ -61,7 +62,7 @@ Panel {
   readonly property var flatDevices: Model.flat(groups)
   readonly property int onlineCount: Model.onlineCount(live)
   readonly property string troubleText: Model.problemSummary(live, now)
-  readonly property var segments: Model.barSegments(localCpu, localMem, live)
+  readonly property var segments: Model.barSegments(live)
 
   property int cursorIndex: 0
   property bool cursorActive: false
@@ -88,10 +89,11 @@ Panel {
     return "#" + h(c.r) + h(c.g) + h(c.b)
   }
 
+  // Bar text. Over a transparent bar the theme's colours can vanish into a bright wallpaper, while
+  // the bar's own foreground follows it, so names always use it; only the small marks are coloured.
   function roleColor(role) {
     if (role === "urgent") return root.urgent
     if (role === "accent") return root.accent
-    if (role === "dim") return root.dim
     return root.barForeground
   }
 
@@ -389,6 +391,14 @@ Panel {
         root.toggle()
       }
     }
+  }
+
+  // `omarchy-shell ruttydm.tailnet.bar toggle`, for a keybinding.
+  IpcHandler {
+    target: "ruttydm.tailnet.bar"
+    function open(): void { if (!root.opened) root.toggle() }
+    function close(): void { root.close() }
+    function toggle(): void { root.toggle() }
   }
 
   KeyboardPanel {

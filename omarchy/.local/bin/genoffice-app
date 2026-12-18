@@ -1,0 +1,12 @@
+#!/bin/sh
+# Start GenOffice with the Z.ai key in its environment. GenOffice's ai-settings.json
+# names ZAI_API_KEY (apiKeyEnv) instead of storing the key; the key lives in the
+# ginger creds bundle (~/.config/ginger/creds/zai.env, copied from rz).
+creds="$HOME/.config/ginger/creds/zai.env"
+if [ -r "$creds" ]; then set -a; . "$creds"; set +a; fi
+# A local arm64 source build (~/.local/opt) wins over the AUR package (/opt).
+for bin in "$HOME/.local/opt/GenOffice/genoffice" /opt/GenOffice/genoffice; do
+  [ -x "$bin" ] && exec "$bin" "$@"
+done
+echo "genoffice-app: GenOffice is not installed" >&2
+exit 1

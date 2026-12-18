@@ -27,6 +27,7 @@ ENV_NAMES = (
 # First hit that the quota endpoint accepts wins. These are the project env
 # files that already point at the Z.AI coding endpoint on this machine.
 FILE_CANDIDATES = (
+    (Path.home() / ".config" / "ginger" / "creds" / "zai.env", ("ZAI_API_KEY",)),  # ginger-dev zai bundle
     (Path.home() / "Projects" / "kosmokrator" / ".env", ("ZAI_API_KEY",)),
     (Path.home() / "Projects" / "opencompany" / ".env", ("GLM_API_KEY",)),
 )
@@ -124,7 +125,7 @@ def main() -> int:
     if not found:
         print(
             "No GLM Coding Plan key found. Set ZAI_API_KEY, or add it to "
-            "~/Projects/kosmokrator/.env or ~/Projects/opencompany/.env, then re-run.",
+            "~/.config/ginger/creds/zai.env, ~/Projects/kosmokrator/.env or ~/Projects/opencompany/.env, then re-run.",
             file=sys.stderr,
         )
         return 0

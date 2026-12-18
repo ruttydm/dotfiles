@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Link this laptop's T3 Code app to the T3 on every Ginger dev box, so their
+# sessions show up here. For a laptop that is not a dev box itself (a box links
+# with `dev box link`). Boxes and access levels come from ginger-dev's
+# boxes.toml ([boxes.<name>.t3] url and access).
+#
+# A link lasts 30 days. A link with more than RENEW_DAYS left is kept; the
+# weekly ginger-t3-link.timer renews the rest. Pairing codes go straight from
+# the box into `t3 environment link` and are never printed. A box this laptop
+# cannot SSH into directly (pi takes keys only) is asked through rz.
+#
+#   ginger-t3-link            link missing boxes, renew ones about to expire
+#   ginger-t3-link --force    pair every box again
+set -euo pipefail
+
+RENEW_DAYS=7
+VIA=rz
+force=0
+[[ "${1:-}" == --force ]] && force=1
+
+boxes_toml="${GINGER_DEV:-$HOME/Projects/ginger-dev}/boxes.toml"
+[[ -f "$boxes_toml" ]] || { echo "No $boxes_toml; clone ginger-dev first." >&2; exit 1; }
+command -v t3 >/dev/null || { echo "T3 Code is not installed (no t3 on PATH)." >&2; exit 1; }
+
+me="$(tailscale ip -4 2>/dev/null || true)"
+links="$(t3 environment list --json 2>/dev/null || echo '[]')"
+label="$(hostname) desktop"
+status=0
+
+# name|ssh|tailnet ip|t3 url|access for each box with a T3 url, skipping this machine.
+while IFS='|' read -r name ssh ip url access; do
+  [[ -n "$url" ]] || continue
+  [[ "$ip" == "$me" ]] && continue
+  days="$(python3 -c '
+import json, sys, datetime
+links, url = json.loads(sys.argv[1]), sys.argv[2]
+l = next((l for l in links if url in (l.get("urls") or [])), None)
+if not l: print(-1); sys.exit()
+exp = datetime.datetime.fromisoformat(l["expiresAt"].replace("Z", "+00:00"))
+print(int((exp - datetime.datetime.now(datetime.timezone.utc)).total_seconds() // 86400))
+' "$links" "$url")"
+  if ((force == 0 && days > RENEW_DAYS)); then
+    echo "$name: linked, $days days left"
+    continue
+  fi
+  pair="~/.local/bin/dev t3 pair --ttl 5m --label '$label'"
+  out="$(timeout 60 ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$ssh" "$pair" 2>/dev/null ||
+    timeout 60 ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$VIA" "ssh -o BatchMode=yes $ssh \"$pair\"" 2>/dev/null || true)"
+  tok="$(sed -n 's/^Token: \(\S*\).*/\1/p' <<<"$out" | head -1)"
+  if [[ -z "$tok" ]]; then
+    echo "$name: no pairing code (offline, or neither this laptop nor $VIA can SSH in)" >&2
+    status=1
+    continue
+  fi
+  if t3 environment link "$url" --pairing-code "$tok" --access "$access" >/dev/null; then
+    echo "$name: linked ($access)"
+  else
+    echo "$name: t3 environment link failed" >&2
+    status=1
+  fi
+  unset tok out
+done < <(python3 - "$boxes_toml" <<'PY'
+import sys, tomllib
+for name, b in tomllib.load(open(sys.argv[1], "rb")).get("boxes", {}).items():
+    t3 = b.get("t3") or {}
+    print("|".join([name, b.get("ssh", ""), b.get("tailscale_ip", ""), t3.get("url", ""),
+                    t3.get("access", "approval-required")]))
+PY
+)
+exit "$status"

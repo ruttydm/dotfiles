@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly T3 link renewal (links last 30 days)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=7d
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

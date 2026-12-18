@@ -1,0 +1,9 @@
+[Unit]
+Description=Link or renew this laptop's T3 Code links to the Ginger dev boxes
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ginger-t3-link
+Nice=19
+IOSchedulingClass=idle
