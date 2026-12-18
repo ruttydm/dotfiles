@@ -110,12 +110,20 @@ hl.config({
 })
 hl.curve("macSpaces", { type = "bezier", points = { { 0.22, 1 }, { 0.36, 1 } } })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "macSpaces", style = "slide" })
+-- Up closes the console while it is showing, and only otherwise toggles the
+-- overview, so the opposite swipe always closes whichever overlay is open.
+local function swipe_up()
+  local console = hl.get_workspace("special:qconsole")
+  if console ~= nil and console.visible == true then
+    hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))
+  else
+    hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
+  end
+end
 hl.gesture({
   fingers = 3,
   direction = "up",
-  action = function()
-    hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
-  end,
+  action = swipe_up,
 })
 -- Down closes the overview while it is open, and only otherwise toggles the
 -- console. The overview's layer events keep track of it however it closes
@@ -141,9 +149,7 @@ hl.gesture({
 })
 
 -- Keyboard alternatives to the three-finger swipes (macOS-style Ctrl+arrows).
-o.bind("CTRL + UP", "Overview (swipe up)", function()
-  hl.exec_cmd("omarchy-shell shell toggle omarchy-overview")
-end)
+o.bind("CTRL + UP", "Close console or toggle overview (swipe up)", swipe_up)
 o.bind("CTRL + DOWN", "Close overview or toggle console (swipe down)", swipe_down)
 o.bind("CTRL + LEFT", "Previous workspace (swipe right)", hl.dsp.focus({ workspace = "m-1" }))
 o.bind("CTRL + RIGHT", "Next workspace (swipe left)", hl.dsp.focus({ workspace = "m+1" }))
