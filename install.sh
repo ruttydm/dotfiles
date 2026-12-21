@@ -642,6 +642,11 @@ install_ginger() {
   if [[ -x "$rfinance" ]]; then
     "$rfinance" || echo "RFinance install failed; run $rfinance by hand." >&2
   fi
+  # As with RFinance, only install the local widget when its private source is present.
+  local dashboard="$HOME/Projects/bwb-cloud/apps/dashboard/install.sh"
+  if [[ -x "$dashboard" ]]; then
+    "$dashboard" --bar || echo "Dashboard install failed. Run $dashboard --bar by hand." >&2
+  fi
   # Tailscale SSH runs remote commands with PATH=/usr/local/bin:/usr/bin:/bin and no
   # shell setup, so `ssh tp dev ...` from another box would not find dev otherwise.
   if [[ -x "$HOME/.local/bin/dev" && ! -e /usr/local/bin/dev ]]; then
