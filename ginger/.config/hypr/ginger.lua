@@ -7,3 +7,12 @@ o.bind("SUPER + ALT + T", "T3 on rz", "t3o rz")
 o.bind("SUPER + ALT + D", "Ginger projects", "omarchy-shell shell toggle ruttydm.ginger '{}'")
 -- Personal portfolio: the ruttydm.rfinance overlay, installed from ginger-hq (apps/rfinance).
 o.bind("SUPER + ALT + M", "RFinance", "omarchy-shell shell toggle ruttydm.rfinance '{}'")
+
+-- The private installer owns the launcher. Machines without it keep their own Super+B.
+local dashboard = os.getenv("HOME") .. "/.local/bin/bwb-dashboard"
+local installed = io.open(dashboard, "r")
+if installed then
+  installed:close()
+  o.bind("SUPER + B", "Bowerbird dashboard", dashboard .. " toggle")
+  o.exec_on_start(dashboard .. " login")
+end
