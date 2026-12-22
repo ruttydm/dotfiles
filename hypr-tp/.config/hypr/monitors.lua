@@ -55,8 +55,20 @@ local function connected(name)
   return false
 end
 
+local function described(text)
+  local monitors = hl.get_monitors()
+  for i = 1, #monitors do
+    if (monitors[i].description or ""):find(text, 1, true) then
+      return monitors[i].name
+    end
+  end
+  return nil
+end
+
+-- XREAL 1S glasses can enumerate on DP-2 too, so don't take DP-2 for the Dell.
+local xreal = described("XREAL")
 local hdmi = connected("HDMI-A-1")
-local dell = connected("DP-2")
+local dell = connected("DP-2") and xreal ~= "DP-2"
 
 if dell then
   -- Dell is the origin (primary). HDMI sits to its left.
@@ -84,6 +96,16 @@ hl.monitor({
   position = laptop_x .. "x0",
   scale = 1.25,
 })
+
+-- XREAL 1S: 2D 1920x1200@120, same scale as the laptop, stacked directly above it.
+if xreal then
+  hl.monitor({
+    output = "desc:Nreal XREAL 1S",
+    mode = "1920x1200@120",
+    position = laptop_x .. "x-960",
+    scale = 1.25,
+  })
+end
 
 if dell then
   hl.config({ cursor = { default_monitor = "DP-2" } })
