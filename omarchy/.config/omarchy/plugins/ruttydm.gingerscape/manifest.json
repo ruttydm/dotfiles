@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "ruttydm.gingerscape",
+  "name": "Gingerscape",
+  "version": "1.0.0",
+  "author": "ruttydm",
+  "description": "How many T3 Code sessions are at work on every box, yellow when one needs you; click for the list, right-click for the map.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Gingerscape",
+    "description": "T3 Code sessions at work on every box. Reads the file that `gingerscape feed` keeps; hidden when Gingerscape is not installed.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}

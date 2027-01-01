@@ -1,0 +1,18 @@
+[Unit]
+Description=Gingerscape: what the T3 Code sessions on every box are doing
+Documentation=https://github.com/ruttydm/dotfiles
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/gingerscape feed
+# Stay out of the way: lowest CPU and IO priority, a hard memory cap.
+Nice=19
+IOSchedulingClass=idle
+MemoryMax=128M
+# It also ends when an open window is already the feed, so look again later.
+Restart=always
+RestartSec=20s
+
+[Install]
+WantedBy=graphical-session.target
